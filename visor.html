@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Visor de Escenarios</title>
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"}}</script>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/visor.css">
+</head>
+<body class="visor">
+  <header id="barra">
+    <div class="logo">🌄 <span id="titulo">Visor</span></div>
+    <div class="grupo" id="modos">
+      <button data-modo="orbita" title="Órbita: girar alrededor (1)">🛰<span> Órbita</span></button>
+      <button data-modo="vuelo" title="Vuelo libre (2)">🕊<span> Vuelo</span></button>
+      <button data-modo="paseo" title="Paseo a pie (3)">🚶<span> Paseo</span></button>
+      <button data-modo="recorrido" title="Recorrer un camino (4)">🎬<span> Recorrido</span></button>
+      <button data-modo="prueba" title="Probar física, agarre y triggers a pie o en 4×4 (5)">🎮<span> Probar</span></button>
+    </div>
+    <div class="grupo derecha">
+      <button id="btn-foto" class="activa" title="Comparador rápido: Sin Realismo vs Fotorrealista">✨<span> Fotorrealista</span></button>
+      <button id="btn-comparar" title="Comparador interactivo en pantalla dividida (Antes / Después)">◧<span> Dividir</span></button>
+      <button id="btn-ajustes" title="Ajustes">⚙</button>
+      <button id="btn-captura" title="Captura de pantalla (P)">📷</button>
+      <button id="btn-abrir" title="Abrir un .escenario.json">📂</button>
+      <button id="btn-editar" class="primario" title="Volver al editor">✏️<span> Editar</span></button>
+    </div>
+  </header>
+
+  <div id="lienzo"></div>
+  <div id="ayuda-modo"></div>
+  <div id="carga" hidden></div>
+  <div id="joystick" hidden><div id="palanca"></div></div>
+  <div id="botones-altura" hidden><button id="btn-subir">▲</button><button id="btn-bajar">▼</button></div>
+
+  <aside id="ajustes" hidden>
+    <h3>Fotorrealismo (5 pilares)</h3>
+    <div class="botones" style="margin-bottom:6px">
+      <button id="btn-foto-off" title="Desactivar los 5 pilares">⬜ Sin Realismo</button>
+      <button id="btn-foto-on" class="primario" title="Activar los 5 pilares">✨ Fotorrealista</button>
+    </div>
+    <div class="botones" style="margin-bottom:6px">
+      <button id="btn-comparar-panel" title="Arrastra la barra vertical en vivo: Sin Realismo vs Fotorrealista">◧ Comparar en pantalla dividida</button>
+    </div>
+    <div class="campo" title="Mapa PMREM del cielo, sol lateral-frontal rasante, HemisphereLight y luz de rebote cálida."><label>1. Iluminación Global (IBL + Rebotes)</label><input type="checkbox" id="chk-pilar-ibl" checked></div>
+    <div class="campo" title="Mapas Diffuse, nor_gl, Rough y AO desde Poly Haven 2K con respaldo procedural Canvas y uv2."><label>2. Materiales PBR 2K (Poly Haven)</label><input type="checkbox" id="chk-pilar-pbr" checked></div>
+    <div class="campo" title="InstancedMesh variado, aristas biseladas (ExtrudeGeometry), ruptura de patrones y sombras AO."><label>3. Geometría orgánica y biseles</label><input type="checkbox" id="chk-pilar-geometria" checked></div>
+    <div class="campo" title="Perspectiva aérea FogExp2 acoplada al horizonte y bruma/haces volumétricos de fondo."><label>4. Atmósfera y escala física</label><input type="checkbox" id="chk-pilar-atmosfera" checked></div>
+    <div class="campo" title="ACESFilmicToneMapping, sRGB, iluminación física, sombras PCFSoftShadowMap (2048 px) y órbita suave."><label>5. Cámara y postprocesado</label><input type="checkbox" id="chk-pilar-post" checked></div>
+    <div class="campo"><label>Perfil de rendimiento</label><select id="sel-perfil"><option value="movil">Móvil (rápido)</option><option value="equilibrado" selected>Equilibrado</option><option value="cinematografico">Cinematográfico (SSAO + 4K)</option></select></div>
+    <div class="campo" title="Ajusta automáticamente el perfil si los FPS bajan de 28 o superan 55."><label>Auto-ajuste por FPS</label><input type="checkbox" id="chk-autofps"></div>
+    <div class="campo" title="3 cascadas direccionales con texel snapping para nitidez de cerca y cobertura de hasta 900 m."><label>Sombras en cascada (CSM)</label><input type="checkbox" id="chk-csm" checked></div>
+    <div class="campo" title="UnrealBloomPass sutil en agua, horizonte y farolas."><label>Bloom cinematográfico</label><input type="checkbox" id="chk-bloom" checked></div>
+    <div class="campo" title="Oclusión ambiental en espacio de pantalla (esquinas y cavidades)."><label>Oclusión ambiental (SSAO)</label><input type="checkbox" id="chk-ssao"></div>
+    <div class="campo"><label>Pack PBR 2K (bioma)</label><select id="sel-pack-pbr"></select></div>
+    <div class="botones" style="margin-top:4px"><button id="btn-limpiar-pbr" title="Vaciar caché IndexedDB de mapas PBR">🧹 Vaciar caché PBR</button></div>
+    <p class="ayuda" id="lbl-polyhaven"></p>
+    <h3>Ambiente</h3>
+    <div class="campo"><label>Hora</label><span class="val" id="val-hora"></span><input type="range" id="inp-hora" min="0" max="24" step="0.05"></div>
+    <div class="campo"><label>Ciclo de día automático</label><input type="checkbox" id="chk-ciclo"></div>
+    <div class="campo"><label>Cielo</label><select id="sel-cielo"><option value="dinamico">Dinámico (nubes animadas + sol HDR + estrellas)</option><option value="foto">Fotos 360° (con deriva y halo solar)</option><option value="procedural">Atmósfera clásica (Sky)</option></select></div>
+    <div class="campo"><label>Nubes</label><span class="val" id="val-nubes"></span><input type="range" id="inp-nubes" min="0" max="1" step="0.01"></div>
+    <div class="campo"><label>Niebla</label><span class="val" id="val-niebla"></span><input type="range" id="inp-niebla" min="0" max="1" step="0.01"></div>
+    <div class="campo"><label>Clima dinámico</label><select id="sel-clima"><option value="despejado">Despejado</option><option value="lluvia">Lluvia</option><option value="tormenta">Tormenta eléctrica</option><option value="nieve">Nieve</option><option value="polvo">Polvo / arena</option><option value="ceniza">Ceniza volcánica</option><option value="luciernagas">Polen / luciérnagas</option></select></div>
+    <div class="campo"><label>Intensidad del clima</label><span class="val" id="val-clima-int"></span><input type="range" id="inp-clima-int" min="0.1" max="1" step="0.05"></div>
+    <div class="campo"><label>Viento</label><span class="val" id="val-viento"></span><input type="range" id="inp-viento" min="0" max="1" step="0.05"></div>
+    <div class="campo"><label>Audio ambiental y superficies</label><input type="checkbox" id="chk-audio"></div>
+    <h3>Ver</h3>
+    <div class="campo"><label>Nombres de pueblos, zonas…</label><input type="checkbox" id="chk-etiquetas" checked></div>
+    <div class="campo"><label>Contorno de las áreas</label><input type="checkbox" id="chk-areas"></div>
+    <div class="campo"><label>Pueblos completos</label><input type="checkbox" id="chk-pueblos" checked></div>
+    <div class="campo"><label>Texturas del suelo y caminos</label><input type="checkbox" id="chk-texsuelo" checked></div>
+    <div class="campo"><label>Hierba, trigo y flores</label><input type="checkbox" id="chk-pradera" checked></div>
+    <div class="campo"><label>Árboles con modelo 3D</label><input type="checkbox" id="chk-realistas" checked></div>
+    <div class="campo"><label>Calidad</label><select id="sel-calidad"><option value="baja">Baja (sin sombras)</option><option value="media" selected>Media</option><option value="alta">Alta</option></select></div>
+    <div class="campo"><label>Campo de visión</label><span class="val" id="val-fov"></span><input type="range" id="inp-fov" min="30" max="100" step="1" value="60"></div>
+    <h3>Recorrido</h3>
+    <div class="campo"><label>Camino</label><select id="sel-camino"></select></div>
+    <div class="campo"><label>Cámara</label><select id="sel-camara-rec"><option value="baja">A ras (conductor)</option><option value="persecucion">Persecución</option><option value="dron">Dron</option></select></div>
+    <div class="campo"><label>Velocidad</label><span class="val" id="val-vel"></span><input type="range" id="inp-vel" min="2" max="80" step="1" value="22"></div>
+    <h3>Vistas guardadas</h3>
+    <div id="lista-vistas" class="lista"></div>
+  </aside>
+
+  <input type="file" id="fichero" accept=".json,application/json" hidden>
+  <script src="js/escenario-core.js"></script>
+  <script src="js/rally-disenado.js"></script>
+  <script src="js/pradera-atlas.js"></script>
+  <script src="js/texturas-lib.js"></script>
+  <script src="js/catalogo-rpg.js"></script>
+  <script src="js/almacen.js"></script>
+  <script type="module" src="js/visor.js"></script>
+</body>
+</html>

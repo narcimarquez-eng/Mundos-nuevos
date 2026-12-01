@@ -1,0 +1,17 @@
+{
+  "name": "mundos-escenarios",
+  "private": true,
+  "description": "Creador y visor de escenarios 3D (lienzo para juegos de rally, RPG, plataformas…)",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js",
+    "lint": "node --check server.js",
+    "test": "node --test test/*.test.js",
+    "catalogo": "node tools/generar-catalogo-rpg.mjs ../Creador-de-mundos-Rpg",
+    "test:lento": "node --test test/lento/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
