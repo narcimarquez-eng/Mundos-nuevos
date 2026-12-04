@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Forja de aldeanos</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import {
+  CONFIG, MAT, rig, characterGroup,
+  rebuildCharacter, applyArchetype, applyPoseTransformations, alignCharacterToGround
+} from './js/character.js';
+import { POSES, bakeAllGameAnimationClips } from './js/items.js';
+import { ALDEANOS } from './js/ropa-aldeanos.js';
+
+function aplicar(destino, origen) {
+  if (!origen) return;
+  Object.keys(origen).forEach((k) => { destino[k] = origen[k]; });
+}
+
+window.__forjar = async function (clave, altoObjetivo) {
+  const a = ALDEANOS[clave];
+  if (!a) throw new Error('aldeano desconocido: ' + clave);
+
+  applyArchetype(a.arquetipo);
+  aplicar(CONFIG.colors, a.colores);
+  aplicar(CONFIG.cara, a.cara);
+  aplicar(CONFIG.pelo, a.pelo);
+  CONFIG.items.outfit = 'ninguno';        // nada de calzones: la ropa la ponemos nosotros
+  CONFIG.items.accessory = 'ninguno';
+  CONFIG.items.pose = 'apose';
+  CONFIG.items.animation = 'none';
+
+  characterGroup.scale.setScalar(1);   // el escalado del aldeano anterior falsearía la medida
+  characterGroup.position.set(0, 0, 0);
+  rebuildCharacter();
+  a.vestir(rig);
+
+  // Hornear los clips ANTES de medir: el horneado deja el esqueleto en una pose
+  // cualquiera de la animación, y si se mide después sale el alto de ese fotograma.
+  const clips = bakeAllGameAnimationClips(30);
+
+  applyPoseTransformations(POSES.apose);
+  alignCharacterToGround();
+  characterGroup.updateMatrixWorld(true);
+
+  // Escalar al alto que pide el juego, medido sobre el personaje ya vestido
+  const caja = new THREE.Box3().setFromObject(characterGroup);
+  const alto = caja.max.y - caja.min.y;
+  const k = altoObjetivo / alto;
+  characterGroup.scale.setScalar(k);
+  characterGroup.position.y = -caja.min.y * k;
+  characterGroup.updateMatrixWorld(true);
+
+  // Medir ANTES de exportar: el exportador recorre y actualiza el grafo
+  const caja2 = new THREE.Box3().setFromObject(characterGroup);
+  let mallas = 0, tris = 0;
+  characterGroup.traverse((o) => {
+    if (o.isMesh) { mallas++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; }
+  });
+
+  const buffer = await new Promise((ok, mal) => {
+    new GLTFExporter().parse(characterGroup, ok, mal, { binary: true, animations: clips });
+  });
+
+  const b = new Uint8Array(buffer);
+  let s = '';
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  return {
+    base64: btoa(s),
+    medidas: {
+      alto: +(caja2.max.y - caja2.min.y).toFixed(3),
+      ancho: +(caja2.max.x - caja2.min.x).toFixed(3),
+      mallas, tris: Math.round(tris), clips: clips.length
+    }
+  };
+};
+
+// Medidor: devuelve la caja local de cada hueso, para dar a la ropa el tamaño real
+window.__medir = function (clave) {
+  const a = ALDEANOS[clave];
+  applyArchetype(a.arquetipo);
+  aplicar(CONFIG.colors, a.colores); aplicar(CONFIG.cara, a.cara); aplicar(CONFIG.pelo, a.pelo);
+  CONFIG.items.outfit = 'ninguno'; CONFIG.items.accessory = 'ninguno'; CONFIG.items.pose = 'apose';
+  rebuildCharacter();
+  characterGroup.updateMatrixWorld(true);
+  const r = {};
+  Object.keys(rig).forEach((k) => {
+    const g = rig[k];
+    const propias = g.children.filter((c) => c.isMesh || (c.isGroup && c.children.some((d) => d.isMesh)));
+    if (!propias.length) return;
+    const caja = new THREE.Box3();
+    propias.forEach((m) => caja.expandByObject(m));
+    const c = caja;
+    r[k] = { min: [+c.min.x.toFixed(3), +c.min.y.toFixed(3), +c.min.z.toFixed(3)],
+             max: [+c.max.x.toFixed(3), +c.max.y.toFixed(3), +c.max.z.toFixed(3)] };
+  });
+  r.__total = (function(){ const b=new THREE.Box3().setFromObject(characterGroup);
+    return [+(b.max.y-b.min.y).toFixed(3), +(b.max.x-b.min.x).toFixed(3)]; })();
+  return r;
+};
+window.__listo = true;
+</script>
+</body>
+</html>
