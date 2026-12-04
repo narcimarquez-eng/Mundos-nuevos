@@ -4070,7 +4070,7 @@
   const API = {
     FORMATO, VERSION, RPG_BASE, CLIMAS, nivelPlataformas, decorarMundo, comprobarNivelPlataformas, estadoPeligro, comprobarPeligros, CLASES_PELIGRO, saltosPlataformas, rutaJuegoPlataformas, saltoCabe, requiereSalto, HABILIDADES, HABILIDADES_MUNDO, SALTO, BIOMAS_PLATAFORMAS, PALETAS_PLATAFORMAS, MATERIALES, MATERIAL_PIEDRA, ROCAS_PARED, piedraPared, riscosEnLaderas, perfilEscalones, BIOMAS, TIPOS, GRUPOS, PLANTILLAS, TIPOS_TERRENO, TIPOS_CAMINO, ESPECIES, ESTILOS_PUEBLO, ARBOLES_GLB, MEZCLA_BIOMA, registrarArbolGlb,
     mulberry32, crearAzar, crearRuido, hashTexto, clamp, lerp,
-    registrarTipo, registrarPlantilla, leerRuta, escribirRuta, cfgPuebloPorDefecto, radioPueblo,
+    registrarTipo, registrarPlantilla, leerRuta, escribirRuta, cfgPuebloPorDefecto, radioPueblo, buscarSitio, sobreAgua,
     crearVacio, crear, generarTerreno, paso, idx, xDe, aRejilla, dentro, alturaEn, sueloEn, pendienteIdx, rangoAlturas, rangoCache, olvidarRango,
     materialAuto, materialEn, esculpir, pintar, allanarArea, caida,
     PRADERA, VEG_NADA, codVegetacion, decodVegetacion, vegetacionEn, pintarVegetacion,

@@ -1197,12 +1197,73 @@ registrarDibujo('puente', (el, ctx) => {
 });
 // Edificios de esta app (glb/edificios/) con su altura real: se usa si el elemento no pide otra
 export const EDIFICIOS = [
-  { ruta: 'glb/edificios/iglesia_granada_moguer.glb', nombre: 'Iglesia de la Granada (Moguer) · torre de 48 m', alto: 48 }
+  { ruta: 'glb/edificios/iglesia_granada_moguer.glb', nombre: 'Iglesia de la Granada (Moguer) · torre de 48 m', alto: 48 },
+  { ruta: 'glb/edificios/ermita_montemayor.glb', nombre: 'Ermita de Montemayor (Moguer)', alto: 14 },
+  { ruta: 'glb/edificios/ayuntamiento_moguer.glb', nombre: 'Ayuntamiento de Moguer', alto: 15 }
 ];
 registrarDibujo('glb', (el, ctx) => dibujarModelo(el, ctx, el.props.modelo, el.props.alturaObjetivo || (EDIFICIOS.find(e => e.ruta === el.props.modelo) || {}).alto || 0));
 registrarDibujo('enemigo', (el, ctx) => {
   const g = dibujarModelo(el, ctx, el.props.modelo, el.props.alturaObjetivo || 2.4);
   if (ctx.editor || ctx.etiquetas) { const et = crearEtiqueta((el.nombre || 'Enemigo') + ' · Nv ' + el.props.nivel, { alto: 0.9 }); et.position.y = (el.props.alturaObjetivo || 2.4) + 1; g.add(et); }
+  return g;
+});
+
+// Personaje con el que se habla (juego de aventura). Si no hay modelo .glb, un cuerpo sencillo de piezas para
+// que el escenario se pueda jugar y editar antes de tener los modelos: cabeza, torso, piernas y sombra.
+function cuerpoSencillo(alto, color) {
+  const g = new THREE.Group();
+  const piel = mat(color || '#e8c39e', { roughness: 0.75 });
+  const ropa = mat('#4a6b8a', { roughness: 0.85 });
+  const k = alto / 1.75;                                   // proporciones humanas escaladas a su altura
+  const torso = malla(new THREE.CapsuleGeometry(0.17 * k, 0.5 * k, 4, 10), ropa);
+  torso.position.y = 1.02 * k;
+  const cabeza = malla(new THREE.SphereGeometry(0.125 * k, 14, 12), piel);
+  cabeza.position.y = 1.47 * k;
+  for (const sx of [-1, 1]) {
+    const pierna = malla(new THREE.CapsuleGeometry(0.075 * k, 0.56 * k, 3, 8), ropa);
+    pierna.position.set(sx * 0.1 * k, 0.4 * k, 0);
+    const brazo = malla(new THREE.CapsuleGeometry(0.055 * k, 0.44 * k, 3, 8), ropa);
+    brazo.position.set(sx * 0.26 * k, 1.0 * k, 0);
+    g.add(pierna, brazo);
+  }
+  g.add(torso, cabeza);
+  return g;
+}
+registrarDibujo('npc', (el, ctx) => {
+  const p = el.props, alto = p.alturaObjetivo || 1.75;
+  // Siempre se dibuja el cuerpo sencillo: así el escenario se juega y se edita aunque el .glb todavía no
+  // exista. Si el modelo carga, sustituye al cuerpo; si no carga, se queda el cuerpo (sin aspavientos).
+  const g = new THREE.Group();
+  const provisional = cuerpoSencillo(alto, p.color);
+  g.add(provisional);
+  if (p.modelo) {
+    ctx.cargarModelo(p.modelo).then(res => {
+      if (!res) return;
+      const obj = SkeletonUtils.clone(res.escena);
+      const caja = new THREE.Box3().setFromObject(obj), tam = caja.getSize(new THREE.Vector3());
+      const s = alto > 0 && tam.y > 0 ? alto / tam.y : 1;
+      obj.scale.multiplyScalar(s);
+      const c = caja.getCenter(new THREE.Vector3());
+      obj.position.set(-c.x * s, -caja.min.y * s, -c.z * s);
+      obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      g.remove(provisional);
+      g.add(obj);
+      if (res.animaciones && res.animaciones.length) ctx.animar(obj, res.animaciones);
+      ctx.alCambiar();
+    });
+  }
+  // Globo de "habla con él": un signo flotando sobre la cabeza, para que se vea de lejos que tiene algo que decir
+  const marca = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10),
+    new THREE.MeshBasicMaterial({ color: p.recado ? '#ffd24a' : '#bfe3ff', transparent: true, opacity: 0.9 }));
+  const y0 = alto + 0.5;
+  marca.position.y = y0;
+  marca.userData.animar = (t) => { marca.position.y = y0 + Math.sin(t * 2.2) * 0.09; };
+  g.add(marca);
+  if (ctx.editor || ctx.etiquetas) {
+    const et = crearEtiqueta(el.nombre || 'Personaje', { alto: 0.8 });
+    et.position.y = alto + 1.0;
+    g.add(et);
+  }
   return g;
 });
 
