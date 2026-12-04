@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import { Escena3D } from './escena-3d.js';
+import { cargarGeneradorPueblos } from './pueblos3d.js';
 
 const E = window.Escenario;
 const DEG = Math.PI / 180;
@@ -172,16 +173,29 @@ export class JuegoAventura {
   // Arranque
   // -------------------------------------------------------------------------
   async iniciar() {
+    // El generador de pueblos son siete scripts y tarda lo suyo. Si se deja que lo cargue
+    // la escena cuando le apetezca, los primeros treinta segundos de partida se juegan
+    // sobre la maqueta de cartón que el motor pone mientras tanto: cajas blancas y calles
+    // sin textura. Así que se pide antes de empezar y se espera.
+    this._cargando('Levantando Montemayor…');
+    await cargarGeneradorPueblos().catch((e) => console.warn('Sin generador de pueblos:', e.message));
+
     this.esc = E.crear({ plantilla: 'aventura' });
     this.escena = new Escena3D({
       scene: this.scene,
       renderer: this.renderer,
       editor: false,
-      calidad: 'media',
+      calidad: 'alta',
       etiquetas: false,
       mostrarAreas: false,
+      // Todo lo bueno que ya trae el motor, dicho a las claras y no por omisión:
+      pueblosReales: true,      // casas, calles y murallas del generador de pueblos
+      texturasSuelo: true,      // terreno y caminos con sus texturas, no colores planos
+      pradera: true,            // hierba, trigo y flores
+      arbolesRealistas: true,   // árboles con modelo 3D
+      luzCielo: true,
       alAviso: (t) => console.warn(t),
-      alCargar: (n) => { const c = $('carga'); if (c) { c.hidden = !n; c.textContent = '⏳ Cargando ' + n + ' modelo' + (n === 1 ? '' : 's') + '…'; } }
+      alCargar: (n) => { if (n) this._cargando('Cargando ' + n + ' modelo' + (n === 1 ? '' : 's') + '…'); else this._cargando(''); }
     });
     this.escena.construir(this.esc);
     this.escena.reconstruirSDK();
@@ -190,7 +204,13 @@ export class JuegoAventura {
     this._indexarElementos();
     this._quitarYaCogidos();
     this._colocarEnSalida();
+    this._ocultarAyudasDelEditor();
     this._pintarHUD();
+
+    // Dar una vuelta al bucle de la escena con la cámara ya en su sitio: así el pueblo
+    // se construye antes del primer fotograma que ve el jugador.
+    this.escena.actualizar(0.5, this.camara);
+    this._cargando('');
 
     this._tPrev = performance.now();
     requestAnimationFrame((t) => this._bucle(t));
@@ -222,6 +242,14 @@ export class JuegoAventura {
     this.ultimoSeco.copy(this.pos);
     this.yaw = this.camYaw = (ini && ini.rotY ? ini.rotY : 180) * DEG;
     this._colocarCamara(1);
+  }
+
+  // El poste del punto de salida y los trípodes de cámara son señales para quien monta
+  // el escenario en el editor. Dentro del juego sobran: se quitan de la vista.
+  _ocultarAyudasDelEditor() {
+    for (const el of this.esc.elementos) {
+      if (el.tipo === 'inicio' || el.tipo === 'camara') this.escena.quitarElemento(el.id);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -581,6 +609,13 @@ export class JuegoAventura {
   _cerrarDialogo() {
     this.dialogo = null;
     const d = $('dialogo'); if (d) d.hidden = true;
+  }
+
+  _cargando(texto) {
+    const c = $('carga');
+    if (!c) return;
+    c.hidden = !texto;
+    c.textContent = texto ? '⏳ ' + texto : '';
   }
 
   _avisar(texto) {
