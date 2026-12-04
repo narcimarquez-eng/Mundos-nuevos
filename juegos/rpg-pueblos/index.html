@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Tierras de Valdris · demo RPG</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"}}</script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f14; font-family: system-ui, sans-serif; color: #f4f1ea; user-select: none; }
+    #lienzo, #lienzo canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #carga { position: fixed; inset: 0; display: grid; place-items: center; font-size: 20px; background: #0b0f14; z-index: 5; }
+    #carga[hidden] { display: none; }
+    .panel { position: fixed; background: rgba(12, 16, 22, .72); border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(4px); }
+    #cabecera { top: 12px; left: 12px; right: auto; }
+    #titulo { font-weight: 700; font-size: 16px; }
+    #lugar { font-size: 13px; opacity: .85; margin-top: 2px; }
+    #stats { top: 12px; right: 12px; width: 230px; font-size: 13px; }
+    .fila { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .barra { height: 10px; background: rgba(255, 255, 255, .12); border-radius: 6px; overflow: hidden; position: relative; margin-bottom: 6px; }
+    .barra > div { height: 100%; width: 100%; transition: width .2s; }
+    #barra-hp { background: linear-gradient(90deg, #c0392b, #e74c3c); }
+    #barra-xp { background: linear-gradient(90deg, #2e86de, #7fb8f0); }
+    #txt-hp { position: absolute; inset: 0; text-align: center; font-size: 10px; line-height: 10px; }
+    #objetivos { margin-top: 8px; opacity: .9; line-height: 1.5; }
+    #log { position: fixed; left: 12px; bottom: 44px; width: min(460px, 60vw); display: flex; flex-direction: column-reverse; gap: 4px; }
+    #log > div { background: rgba(12, 16, 22, .72); padding: 6px 10px; border-radius: 6px; font-size: 14px; transition: opacity 1.5s; }
+    #log > div.vieja { opacity: .35; }
+    #ayuda { position: fixed; left: 0; right: 0; bottom: 0; text-align: center; font-size: 12px; padding: 8px; background: rgba(0, 0, 0, .45); opacity: .85; }
+    #flotantes { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+    .flot { position: absolute; left: 0; top: 0; font-weight: 800; font-size: 20px; text-shadow: 0 2px 4px #000; will-change: transform; }
+    .flot.dano-jug { color: #ffe27a; }
+    .flot.recibido { color: #ff6b6b; }
+    @media (max-width: 640px) { #stats { width: 180px; font-size: 12px; } #log { width: 70vw; } }
+  </style>
+</head>
+<body>
+  <div id="lienzo"></div>
+  <div id="carga">⏳ Cargando el mundo…</div>
+  <div id="flotantes"></div>
+
+  <header id="cabecera" class="panel">
+    <div id="titulo">Tierras de Valdris</div>
+    <div id="lugar">Campo abierto</div>
+  </header>
+
+  <aside id="stats" class="panel">
+    <div class="fila"><span>Nivel <b id="nivel">1</b></span><span>Oro <b id="oro">0</b></span></div>
+    <div class="barra"><div id="barra-hp"></div><span id="txt-hp"></span></div>
+    <div class="barra"><div id="barra-xp"></div></div>
+    <div id="objetivos"></div>
+  </aside>
+
+  <div id="log"></div>
+  <footer id="ayuda">WASD / flechas mover · Shift correr · arrastrar con el ratón: cámara · rueda: zoom · clic o Espacio: atacar · E: interactuar (posada, cripta)</footer>
+
+  <script>window.MUNDOS_BASE = '../../';</script>
+  <script src="../../js/escenario-core.js"></script>
+  <script src="../../js/rally-disenado.js"></script>
+  <script src="../../js/pradera-atlas.js"></script>
+  <script src="../../js/texturas-lib.js"></script>
+  <script src="../../js/catalogo-rpg.js"></script>
+  <script type="module" src="juego.js"></script>
+</body>
+</html>
