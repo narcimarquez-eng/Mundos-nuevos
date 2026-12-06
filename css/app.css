@@ -112,10 +112,153 @@ dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px;
   .fila2 { grid-template-columns: 1fr; }
 }
 
-/* --- Modo Prueba rápida ("▶ Probar") en el Editor --- */
+/* --- Modo Prueba rápida ("▶ Probar") en el Editor y el Visor --- */
 body.en-prueba #herramientas,
 body.en-prueba #panel,
 body.en-prueba #modos-transform,
 body.en-prueba #estado { display: none !important; }
 body.en-prueba #vista { left: 0; right: 0; bottom: 0; }
+
+#prueba-hud {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  z-index: 35; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  max-width: min(780px, 94vw); pointer-events: none;
+  font: 13px/1.3 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+#prueba-hud .prueba-banner {
+  display: none; background: rgba(16, 26, 38, 0.94); border: 1px solid #3fa7d6;
+  color: #d6f0ff; padding: 6px 14px; border-radius: 8px; font-weight: 600; white-space: nowrap;
+}
+#prueba-hud .prueba-puerta-btn {
+  pointer-events: auto; cursor: pointer;
+  background: rgba(24, 32, 46, 0.96); border: 1px solid #e0a43a;
+  color: #ffe6b8; padding: 8px 16px; border-radius: 10px;
+  font-weight: 600; font-size: 13.5px; letter-spacing: 0.01em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52);
+  transition: background 0.14s, transform 0.12s, border-color 0.14s;
+}
+#prueba-hud .prueba-puerta-btn:hover {
+  background: rgba(44, 52, 68, 0.98); border-color: #ffd690; color: #fff6e0;
+}
+#prueba-hud .prueba-puerta-btn:active { transform: scale(0.97); }
+#prueba-hud .prueba-dock {
+  pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+  background: rgba(15, 19, 26, 0.92); border: 1px solid #2f3a48; border-radius: 12px;
+  padding: 6px 10px; color: #e6ebf2; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+#prueba-hud .prueba-datos {
+  display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums;
+  color: #c9d3df; padding: 0 4px; font-size: 12.5px;
+}
+#prueba-hud .prueba-luz-panel {
+  pointer-events: auto; width: min(360px, 90vw);
+  background: rgba(15, 19, 26, 0.96); border: 1px solid #3c4a5c; border-radius: 12px;
+  padding: 10px 12px; color: #e6ebf2; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  display: flex; flex-direction: column; gap: 6px;
+}
+#prueba-hud .prueba-luz-fila {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px;
+}
+#prueba-hud .prueba-luz-fila label { font-size: 12px; color: #c9d3df; }
+#prueba-hud .prueba-luz-fila .val { font-size: 11.5px; color: var(--acento); font-variant-numeric: tabular-nums; }
+#prueba-hud .prueba-luz-fila input[type="range"] { grid-column: 1 / -1; width: 100%; }
+#prueba-hud .prueba-luz-presets {
+  display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px;
+}
+#prueba-hud .prueba-luz-presets button {
+  flex: 1 1 auto; padding: 4px 7px; font-size: 11.5px;
+}
+
+#prueba-tactil {
+  position: absolute; inset: 0; z-index: 34; pointer-events: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.prueba-ruleta {
+  position: absolute; left: 22px; bottom: 26px; width: 132px; height: 132px;
+  border-radius: 50%; pointer-events: auto; touch-action: none;
+  background: radial-gradient(circle at center, rgba(18, 24, 34, 0.42) 0%, rgba(15, 19, 26, 0.72) 100%);
+  border: 2px solid rgba(224, 164, 58, 0.45);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.48), inset 0 0 18px rgba(224, 164, 58, 0.12);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.prueba-ruleta.activa {
+  border-color: rgba(255, 214, 144, 0.88);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.56), inset 0 0 22px rgba(224, 164, 58, 0.24);
+}
+.prueba-ruleta::before {
+  content: ''; position: absolute; inset: 22px; border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.16); pointer-events: none;
+}
+.prueba-ruleta .marca {
+  position: absolute; font-size: 10px; line-height: 1; color: rgba(255, 214, 144, 0.55);
+  pointer-events: none;
+}
+.prueba-ruleta .marca.n { top: 7px; left: 50%; transform: translateX(-50%); }
+.prueba-ruleta .marca.s { bottom: 7px; left: 50%; transform: translateX(-50%); }
+.prueba-ruleta .marca.o { left: 8px; top: 50%; transform: translateY(-50%); }
+.prueba-ruleta .marca.e { right: 8px; top: 50%; transform: translateY(-50%); }
+.prueba-palanca {
+  position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, #ffe0a3 0%, #e0a43a 55%, #8f5e16 100%);
+  border: 2px solid rgba(255, 240, 205, 0.85);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+.prueba-acciones {
+  position: absolute; right: 22px; bottom: 26px; display: flex; flex-direction: column; gap: 10px;
+  pointer-events: none;
+}
+.prueba-accion-btn {
+  pointer-events: auto; touch-action: none;
+  width: 66px; height: 66px; border-radius: 50%; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: rgba(15, 19, 26, 0.78); border: 2px solid rgba(224, 164, 58, 0.45);
+  color: #f3e6cc; font-size: 20px; line-height: 1;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.prueba-accion-btn small { font-size: 9.5px; font-weight: 600; letter-spacing: 0.02em; color: #ffd690; }
+.prueba-accion-btn:active,
+.prueba-accion-btn.activa {
+  background: rgba(224, 164, 58, 0.34); border-color: #ffd690; color: #fff6e0;
+  transform: scale(0.96);
+}
+
+@media (max-width: 1060px) {
+  #prueba-hud { top: 10px; bottom: auto; }
+  body.visor #prueba-hud { top: calc(var(--barra) + 8px); bottom: auto; }
+}
+@media (max-width: 760px) {
+  #prueba-hud .prueba-dock { padding: 5px 7px; gap: 4px; font-size: 12px; }
+  #prueba-hud .prueba-dock button { padding: 5px 7px; font-size: 12px; }
+  #prueba-hud .prueba-datos { font-size: 11px; gap: 5px; }
+  .prueba-ruleta { left: 14px; bottom: 18px; width: 122px; height: 122px; }
+  .prueba-palanca { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
+  .prueba-acciones { right: 14px; bottom: 18px; gap: 8px; }
+  .prueba-accion-btn { width: 60px; height: 60px; font-size: 18px; }
+}
+
+/* --- Diseñador de cuevas multibóveda y navegador de todo Poly Haven --- */
+.ph-preview { display: flex; align-items: center; gap: 8px; background: var(--panel2); border: 1px solid var(--borde); border-radius: 8px; padding: 6px; margin: 6px 0; }
+.ph-preview img { width: 46px; height: 46px; border-radius: 6px; object-fit: cover; background: #0f1319; border: 1px solid var(--borde); flex-shrink: 0; }
+.ph-preview .info { flex: 1; min-width: 0; }
+.ph-preview .info b { display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-preview .info small { display: block; color: var(--tenue); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-manual { display: flex; gap: 6px; }
+.ph-manual input { flex: 1; }
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
+.ph-card { display: flex; flex-direction: column; gap: 4px; padding: 5px; text-align: left; background: var(--panel2); border: 1px solid var(--borde); border-radius: 8px; white-space: normal; }
+.ph-card:hover { border-color: var(--acento); background: #2a3442; }
+.ph-card.sel { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento); background: #362e1f; }
+.ph-card img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 5px; background: #0f1319; display: block; }
+.ph-card b { font-size: 11.5px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ph-card small { font-size: 10px; color: var(--tenue); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boveda-card { background: var(--panel2); border: 1px solid var(--borde); border-radius: 8px; padding: 8px; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.boveda-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12.5px; font-weight: 600; color: #ffd690; }
+.boveda-head button { padding: 2px 7px; font-size: 11px; }
+.boveda-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
+.boveda-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--tenue); }
+.boveda-grid input, .boveda-grid select { width: 100%; padding: 4px 6px; font-size: 12px; }
+.boveda-suelo { grid-column: 1 / -1; }
+
 

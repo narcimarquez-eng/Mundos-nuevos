@@ -128,6 +128,24 @@
     </form>
   </dialog>
 
+  <!-- Explorador de todo Poly Haven (texturas PBR 2K) -->
+  <dialog id="dlg-polyhaven">
+    <form method="dialog">
+      <h2 id="ph-titulo">🌐 Texturas PBR · Poly Haven</h2>
+      <div class="fila2">
+        <input id="ph-buscar" placeholder="Buscar en todo Poly Haven (rock, brick, tile, marble, wood…)" autocomplete="off">
+        <div class="ph-manual">
+          <input id="ph-id-manual" placeholder="o ID exacto (ej. cobblestone_floor_04)" autocomplete="off">
+          <button type="button" id="ph-usar-id" class="primario">Aplicar</button>
+        </div>
+      </div>
+      <div id="ph-cats" class="seg"></div>
+      <p id="ph-estado" class="ayuda">Cargando catálogo de Poly Haven…</p>
+      <div id="ph-grid" class="ph-grid"></div>
+      <menu><button value="cancelar">Cancelar</button></menu>
+    </form>
+  </dialog>
+
   <input type="file" id="fichero-escenario" accept=".json,application/json" hidden>
   <input type="file" id="fichero-glb" accept=".glb,model/gltf-binary" multiple hidden>
 

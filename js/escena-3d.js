@@ -23,6 +23,7 @@ import {
   SistemaSombrasCascada, MonitorFPS,
   categoriaDeTextura, asegurarUV2, vincularMaterialPBR, estadoPolyHaven,
   setPackPBR, limpiarCachePolyHaven,
+  POLYHAVEN_CURADOS, urlMiniaturaPolyHaven, cargarCatalogoPolyHaven, crearMaterialPolyHaven,
   crearCajaBiselada, crearSombraContactoAO,
   calcularDensidadFogExp2, crearAtmosferaVolumetrica, actualizarAtmosferaVolumetrica,
   aplicarPostprocesado
@@ -30,10 +31,16 @@ import {
 import { PipelinePostprocesado, crearOverlayComparador } from './postprocesado.js';
 import { MundoSDK, FISICA_MATERIAL, FISICA_CAMINO } from './mundo-sdk.js';
 import { SistemaClima, AudioEntorno } from './clima-audio.js';
+import {
+  crearCascadaReal, crearCuevaReal, crearArcoRocaReal, crearAntorchaReal, crearPuertaMonumentalReal,
+  crearPuenteColganteReal, crearHogueraReal, crearCristalMagicoReal,
+  crearFumarolaLavaReal, crearRuinaReal, crearFaunaReal
+} from './accidentes-geo.js';
 export {
   PILARES_DEFECTO, PILARES_META, PERFILES_RENDIMIENTO, BIOMAS_PBR,
   normalizarPilares, esTodoFotorrealista, esSinRealismo,
   estadoPolyHaven, limpiarCachePolyHaven, crearOverlayComparador,
+  POLYHAVEN_CURADOS, urlMiniaturaPolyHaven, cargarCatalogoPolyHaven, crearMaterialPolyHaven,
   MundoSDK, FISICA_MATERIAL, FISICA_CAMINO, SistemaClima, AudioEntorno
 };
 
@@ -230,9 +237,11 @@ const MAT_VC = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0
 const MAT_VC_SUAVE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
 function malla(geo, material, sombra) { const m = new THREE.Mesh(geo, material); m.castShadow = sombra !== false; m.receiveShadow = true; return m; }
 
-// Formas básicas: color y, si se elige, una foto de la biblioteca repetida cada ~1,5 m (no se estira con el tamaño)
-const matForma = (p, color) => p.textura ? matFoto(p.textura, color || p.color) : mat(color || p.color);
-const geoForma = (g, p) => asegurarUV2(p.textura ? uvEnMetros(g, p.repeticion || 1.5) : g);
+// Formas básicas: color, textura Poly Haven PBR o foto de la biblioteca repetida cada ~1,5–2 m (no se estira con el tamaño)
+const matForma = (p, color) => p.polyHaven
+  ? crearMaterialPolyHaven(p.polyHaven, { roughness: 0.85, normalScale: 1.2, fallbackCategoria: 'piedra' })
+  : (p.textura ? matFoto(p.textura, color || p.color) : mat(color || p.color));
+const geoForma = (g, p) => asegurarUV2((p.polyHaven || p.textura) ? uvEnMetros(g, p.repeticion || (p.polyHaven ? 2.0 : 1.5)) : g);
 registrarDibujo('caja', (el, ctx) => {
   const p = el.props, g = new THREE.Group();
   const geo = ctx.geometria ? crearCajaBiselada(p.ancho, p.alto, p.fondo, 0.08, p.repeticion || 1.5) : geoForma(new THREE.BoxGeometry(p.ancho, p.alto, p.fondo), p);
@@ -279,7 +288,10 @@ function plataformaNatural(el) {
   const roca = geoRocaBocaAbajo(p.estilo === 'piedra' ? 'losa' : 'canto', h % 3), bb = roca.boundingBox;
   const sx = p.ancho / (bb.max.x - bb.min.x) * 1.04, sz = p.fondo / (bb.max.z - bb.min.z) * 1.04;
   const hondo = p.estilo === 'piedra' ? Math.max(1.2, p.grosor * 1.6) : Math.max(2.2, Math.min(p.ancho, p.fondo) * 0.75);
-  const mr = malla(roca, materialRoca(p.piedra || 'granito'));
+  const matPlatRoca = p.polyHaven
+    ? crearMaterialPolyHaven(p.polyHaven, { vertexColors: true, roughness: 0.88, normalScale: 1.35, fallbackCategoria: 'roca' })
+    : materialRoca(p.piedra || 'granito');
+  const mr = malla(roca, matPlatRoca);
   mr.scale.set(sx, hondo / (bb.max.y - bb.min.y), sz);
   mr.position.y = p.estilo === 'piedra' ? top : top - 0.3;
   g.add(mr);
@@ -322,7 +334,7 @@ registrarDibujo('plataforma', (el, ctx) => {
 });
 registrarDibujo('rampa', (el) => { const p = el.props; return malla(geoForma(geoRampa(p.ancho, p.alto, p.largo), p), matForma(p)); });
 registrarDibujo('cilindro', (el) => { const p = el.props; const m = malla(geoForma(new THREE.CylinderGeometry(p.radio, p.radio, p.alto, 24), p), matForma(p)); m.position.y = p.alto / 2; return m; });
-registrarDibujo('esfera', (el) => { const p = el.props; const m = malla(new THREE.SphereGeometry(p.radio, 24, 16), mat(p.color)); m.position.y = p.radio; return m; });
+registrarDibujo('esfera', (el) => { const p = el.props; const m = malla(asegurarUV2(new THREE.SphereGeometry(p.radio, 24, 16)), p.polyHaven ? matForma(p) : mat(p.color)); m.position.y = p.radio; return m; });
 registrarDibujo('muro', (el, ctx) => {
   const p = el.props, g = new THREE.Group();
   const geo = ctx.geometria ? crearCajaBiselada(p.largo, p.alto, p.grosor, 0.07, p.repeticion || 1.5) : geoForma(new THREE.BoxGeometry(p.largo, p.alto, p.grosor), p);
@@ -344,8 +356,11 @@ registrarDibujo('arbol', (el, ctx) => {
 registrarDibujo('roca', (el, ctx) => {
   const h = E.hashTexto(el.id), p = el.props;
   const forma = !p.forma || p.forma === 'variada' ? formaAzar((h % 1000) / 1000) : p.forma;
-  const ps = piedrasDe(p.piedra, h), mat = materialRoca(ps[h % ps.length], 0, tinteRoca(p.color));
-  const m = malla(geoRocaForma(forma, h % 3), mat);
+  const ps = piedrasDe(p.piedra, h);
+  const matR = p.polyHaven
+    ? crearMaterialPolyHaven(p.polyHaven, { vertexColors: true, roughness: 0.88, normalScale: 1.35, fallbackCategoria: 'roca' })
+    : materialRoca(ps[h % ps.length], 0, tinteRoca(p.color));
+  const m = malla(geoRocaForma(forma, h % 3), matR);
   m.scale.setScalar(p.tam); m.rotation.y = (h % 360) * DEG; void ctx; return m;
 });
 
@@ -420,8 +435,11 @@ function instanciasRocas(pts, el, ctx, tMin, tMax, color, opts) {
     if (!grupos.has(k)) grupos.set(k, { forma, variante, piedra, lista: [] });
     grupos.get(k).lista.push(q);
   });
+  const matPH = opts.polyHaven
+    ? crearMaterialPolyHaven(opts.polyHaven, { vertexColors: true, roughness: 0.88, normalScale: 1.35, fallbackCategoria: 'roca' })
+    : null;
   for (const gr of grupos.values()) {
-    const im = new THREE.InstancedMesh(geoRocaForma(gr.forma, gr.variante), materialRoca(gr.piedra), gr.lista.length);
+    const im = new THREE.InstancedMesh(geoRocaForma(gr.forma, gr.variante), matPH || materialRoca(gr.piedra), gr.lista.length);
     gr.lista.forEach((q, k) => {
       const t = tMin + (tMax - tMin) * q.s * q.s;
       const incl = gr.forma === 'aguja' ? 0.12 : 0.18; // algo ladeadas, no todas rectas
@@ -437,7 +455,7 @@ function instanciasRocas(pts, el, ctx, tMin, tMax, color, opts) {
 }
 registrarDibujo('rocas', (el, ctx) => {
   const p = el.props;
-  const g = dispersar(el, ctx, Math.min(2000, p.cantidad | 0), pts => instanciasRocas(pts, el, ctx, p.tamMin, p.tamMax, p.color, { forma: p.forma, piedra: p.piedra, semilla: p.semilla }));
+  const g = dispersar(el, ctx, Math.min(2000, p.cantidad | 0), pts => instanciasRocas(pts, el, ctx, p.tamMin, p.tamMax, p.color, { forma: p.forma, piedra: p.piedra, semilla: p.semilla, polyHaven: p.polyHaven }));
   g.userData.sinEscala = true; return g;
 });
 // Riscos: peñascos de roca con foto real que asoman de las laderas empinadas y las cumbres. Cada risco es una
@@ -504,12 +522,15 @@ registrarDibujo('riscos', (el, ctx) => {
   const grupos = new Map();
   for (const q of piezas) { const k = q.forma + q.variante + q.piedra; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(q); }
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), eu = new THREE.Euler(), col = new THREE.Color();
+  const matRiscoPH = p.polyHaven
+    ? crearMaterialPolyHaven(p.polyHaven, { vertexColors: true, roughness: 0.88, normalScale: 1.35, fallbackCategoria: 'roca' })
+    : null;
   for (const lista of grupos.values()) {
     const { forma, variante, piedra } = lista[0];
     const geo = geoRocaForma(forma, variante), hg = alturaGeo(geo);
     if (!geo.boundingBox) geo.computeBoundingBox();
     const ag = Math.max(0.3, geo.boundingBox.max.x - geo.boundingBox.min.x);
-    const im = new THREE.InstancedMesh(geo, materialRoca(piedra, 3.2), lista.length);
+    const im = new THREE.InstancedMesh(geo, matRiscoPH || materialRoca(piedra, 3.2), lista.length);
     lista.forEach((q, k) => {
       eu.set(q.incl[1], q.giro, -q.incl[0]);
       p3.set(q.x - el.x, q.y - ctx.baseY, q.z - el.z); q4.setFromEuler(eu);
@@ -671,7 +692,10 @@ function azotea(g, p, h, piedraClara, madera) {
 registrarDibujo('casa', (el) => {
   const p = el.props, g = new THREE.Group(), A = p.ancho, F = p.fondo, H = p.alto, h = E.hashTexto(el.id);
   const Hm = p.tejado === 'dos_aguas' ? H : H - 0.06; // (con azotea, los muros acaban bajo la losa: sin caras a la misma altura que parpadeen)
-  const muros = malla(uvEnMetros(new THREE.BoxGeometry(A, Hm + 0.5, F).translate(0, (Hm - 0.5) / 2, 0), 1.6), matFoto(p.pared || 'piedra/t07', '#ffffff'));
+  const matMuros = p.polyHaven
+    ? crearMaterialPolyHaven(p.polyHaven, { roughness: 0.86, normalScale: 1.25, fallbackCategoria: 'piedra' })
+    : matFoto(p.pared || 'piedra/t07', '#ffffff');
+  const muros = malla(asegurarUV2(uvEnMetros(new THREE.BoxGeometry(A, Hm + 0.5, F).translate(0, (Hm - 0.5) / 2, 0), 1.6)), matMuros);
   g.add(muros);
   // zócalo de piedra a media altura de la puerta
   const zocalo = malla(uvEnMetros(new THREE.BoxGeometry(A + 0.08, Math.min(0.9, H * 0.3) + 0.5, F + 0.08).translate(0, (Math.min(0.9, H * 0.3) - 0.5) / 2, 0), 1.2), matFoto('piedra/t05', '#d8d2c8'));
@@ -727,26 +751,19 @@ registrarDibujo('casa', (el) => {
   }
   return g;
 });
-// Cascada: lámina de agua vertical (props.ancho × alto, de la base del elemento hacia arriba) que cae hacia su +z local,
-// con el agua que corre hacia abajo y espuma al pie. Con props.lava, de lava.
-registrarDibujo('cascada', (el, ctx) => {
-  const p = el.props, g = new THREE.Group();
-  const geo = new THREE.PlaneGeometry(p.ancho, p.alto, 2, Math.max(2, Math.ceil(p.alto / 2))).translate(0, p.alto / 2, 0);
-  const uvs = geo.attributes.uv, pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) uvs.setXY(i, pos.getX(i) / 4, pos.getY(i) / 4);
-  geo.setAttribute('aProf', new THREE.BufferAttribute(new Float32Array(pos.count).fill(2), 1));
-  const c = new THREE.Color(p.color || '#2c6c7a');
-  const m = new THREE.Mesh(geo, p.lava ? ctx.materialLava({ color: p.color, flujo: [0, 1.5] })
-    : ctx.materialAgua({ colorHondo: '#' + c.clone().multiplyScalar(0.6).getHexString(), colorSomero: '#cfe3e6', hondura: 3, flujo: [0, 3], clave: 'cascada' + c.getHexString() }));
-  m.material.side = THREE.DoubleSide; m.renderOrder = 2;
-  g.add(m);
-  if (!p.lava) { // espuma al pie
-    const esp = new THREE.Mesh(new THREE.CircleGeometry(p.ancho * 0.8, 20).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#f2f6f7', transparent: true, opacity: 0.55, roughness: 0.9, depthWrite: false }));
-    esp.position.set(0, 0.6, p.ancho * 0.4); g.add(esp);
-  }
-  g.userData.sinEscala = true;
-  return g;
-});
+// Cascada real (caída parabólica multicapa, espuma animada, rocas húmedas, poza y bruma),
+// Cueva transitable real (bóveda 3D doble pared, estalactitas y antorchas/cristales) y Arco natural de roca
+registrarDibujo('cascada', crearCascadaReal);
+registrarDibujo('cueva', crearCuevaReal);
+registrarDibujo('arco_roca', crearArcoRocaReal);
+registrarDibujo('antorcha', crearAntorchaReal);
+registrarDibujo('puerta_monumental', crearPuertaMonumentalReal);
+registrarDibujo('puente_colgante', crearPuenteColganteReal);
+registrarDibujo('hoguera', crearHogueraReal);
+registrarDibujo('cristal_magico', crearCristalMagicoReal);
+registrarDibujo('fumarola_lava', crearFumarolaLavaReal);
+registrarDibujo('ruina', crearRuinaReal);
+registrarDibujo('fauna', crearFaunaReal);
 // ----- Elementos del juego de plataformas, con la estética del decorado -----
 // Trampolín: seta grande (sombrero de color tierra con motas claras) o tronco elástico (corteza y testa)
 registrarDibujo('trampolin', (el) => {
@@ -1546,6 +1563,13 @@ export class Escena3D {
     aplicarPostprocesado(this.renderer, this.sol, this.o.controles, this.fotorrealismo.post, {
       calidad: this.o.calidad, perfil: this.fotorrealismo.perfil, dia: 1, scene: this.scene
     });
+    this.iluminacion = { exposicion: 1.0, intensidadSol: 1.0, intensidadAmbiente: 1.0 };
+    this.estadoLuzDia = {
+      dia: 1, ocaso: 0,
+      colorSol: new THREE.Color('#fff4e0'),
+      colorCielo: new THREE.Color('#cfe3ff'),
+      intensidadSol: 1.0, intensidadAmbiente: 1.0, exposicion: 1.0
+    };
     // SDK del Mundo: colisionadores/consultas unificadas + clima dinámico (partículas/rayos) + audio ambiental procedural
     this.sdk = new MundoSDK(null, { escena3D: this, core: E });
     this.audio = new AudioEntorno();
@@ -1577,8 +1601,38 @@ export class Escena3D {
     if (this.sdk && this.esc) this.sdk.usar(this.esc, this);
     return this.sdk;
   }
+  getIluminacion() {
+    return Object.assign({}, this.iluminacion);
+  }
+  setIluminacion(cfg, opts) {
+    if (!cfg) return this.getIluminacion();
+    const il = this.iluminacion || (this.iluminacion = { exposicion: 1.0, intensidadSol: 1.0, intensidadAmbiente: 1.0 });
+    if (cfg.exposicion != null) il.exposicion = THREE.MathUtils.clamp(Number(cfg.exposicion), 0.25, 2.2);
+    if (cfg.intensidadSol != null) il.intensidadSol = THREE.MathUtils.clamp(Number(cfg.intensidadSol), 0, 2.5);
+    if (cfg.intensidadAmbiente != null) il.intensidadAmbiente = THREE.MathUtils.clamp(Number(cfg.intensidadAmbiente), 0, 2.5);
+    if ((!opts || opts.persistir !== false) && this.esc && this.esc.ambiente) {
+      this.esc.ambiente.exposicion = il.exposicion;
+      this.esc.ambiente.intensidadSol = il.intensidadSol;
+      this.esc.ambiente.intensidadAmbiente = il.intensidadAmbiente;
+    }
+    const h = this.hora != null ? this.hora : ((this.esc && this.esc.ambiente && this.esc.ambiente.hora != null) ? this.esc.ambiente.hora : 13);
+    this.setHora(h);
+    return this.getIluminacion();
+  }
+  _notificarLuzElementos() {
+    if (!this.gElementos || !this.estadoLuzDia) return;
+    this.gElementos.traverse(o => {
+      if (o.userData && typeof o.userData.actualizarLuzDia === 'function') {
+        o.userData.actualizarLuzDia(this.estadoLuzDia);
+      }
+    });
+  }
   setHora(h) {
     this.hora = h;
+    const il = this.iluminacion || { exposicion: 1.0, intensidadSol: 1.0, intensidadAmbiente: 1.0 };
+    const mSol = il.intensidadSol == null ? 1.0 : il.intensidadSol;
+    const mAmb = il.intensidadAmbiente == null ? 1.0 : il.intensidadAmbiente;
+    const mExp = il.exposicion == null ? 1.0 : il.exposicion;
     const t = (h - 6) / 12; // 0 amanecer, 0.5 mediodía, 1 anochecer
     const elev = Math.sin(t * Math.PI) * 70; // grados
     const azim = 30 + (t - 0.5) * 160; // a mediodía el sol viene del lado de la cámara inicial (+x, +z)
@@ -1589,16 +1643,20 @@ export class Escena3D {
     const sun = direccionSolRasante(sunBase, ibl);
     this.cielo.material.uniforms.sunPosition.value.copy(sun);
     this.dirSol = sun.clone();
-    this._intensidadSol = ibl ? (0.15 + 2.65 * dia) : (0.15 + 1.9 * dia);
+    this._intensidadSol = (ibl ? (0.15 + 2.65 * dia) : (0.15 + 1.9 * dia)) * mSol;
     const colSol = new THREE.Color('#fff4e0').lerp(new THREE.Color('#ff9a52'), ocaso);
     if (dia < 0.05) colSol.set('#8fa6d8');
+    this._baseSolColor = colSol.clone();
+    this._baseSolInt = this._intensidadSol;
+    this._baseHemiInt = (ibl ? (0.38 + 0.92 * dia) : 0) * mAmb;
+    this._basePlanaInt = (ibl ? 0 : (0.40 + 0.80 * dia)) * mAmb;
     if (this.csm) this.csm.aplicarLuz(colSol, this._intensidadSol);
     else { this.sol.color.copy(colSol); this.sol.intensity = this._intensidadSol; }
-    this.hemi.intensity = ibl ? (0.22 + 0.85 * dia) : 0;
-    this.luzPlana.intensity = ibl ? 0 : (0.28 + 0.72 * dia);
-    this.vegetacion.setLuz(0.12 + 0.88 * dia);
+    this.hemi.intensity = this._baseHemiInt;
+    this.luzPlana.intensity = this._basePlanaInt;
+    this.vegetacion.setLuz(THREE.MathUtils.clamp((0.12 + 0.88 * dia) * (0.45 * mAmb + 0.55 * mSol), 0.05, 1.8));
     this._entornoPendiente = true;
-    if (this.matsAgua) for (const m of this.matsAgua) m.envMapIntensity = ibl ? (0.12 + 0.22 * dia) : 0.02;
+    if (this.matsAgua) for (const m of this.matsAgua) m.envMapIntensity = (ibl ? (0.12 + 0.22 * dia) : 0.02) * mAmb;
     this.hemi.color.set('#cfe3ff').lerp(new THREE.Color('#33406a'), 1 - dia);
     const bioma = this.esc && this.esc.terreno && this.esc.terreno.bioma;
     const sueloHemi = bioma === 'nevado' ? '#9bb2c9' : bioma === 'desierto' ? '#8f724d' : bioma === 'otono' ? '#7a5c3c' : bioma === 'volcanico' ? '#494240' : '#4f6443';
@@ -1617,21 +1675,31 @@ export class Escena3D {
       this.cieloDinamico.ajustar({
         dia, ocaso, dirSol: sun, colorSol: this.sol.color, horizonte: niebla,
         bioma: bioma || 'templado',
-        brillo: this.fotorrealismo.post ? 2.15 : 1.15,
+        brillo: (this.fotorrealismo.post ? 1.50 : 1.15) * THREE.MathUtils.clamp(0.45 + 0.55 * mAmb, 0.35, 1.8),
         realismo: this.fotorrealismo.atmosfera
       });
     }
     this._mostrarCielo();
-    if (this.fotorrealismo.post) this.renderer.toneMappingExposure = 0.34 + 0.26 * dia;
-    else this.renderer.toneMappingExposure = 1.0;
+    if (this.fotorrealismo.post) this.renderer.toneMappingExposure = (0.50 + 0.40 * dia) * mExp;
+    else this.renderer.toneMappingExposure = 1.0 * mExp;
     if (this.post) this.post.actualizarAtmosfera(dia, ocaso);
     this._colocarSol();
     if (this.atmosferaVol) {
       actualizarAtmosferaVolumetrica(this.atmosferaVol, {
         colorHorizonte: niebla, colorSol: this.sol.color, dirSol: sun,
-        intensidad: (0.25 + 0.75 * (this._niebla || 0.35)) * (0.2 + 0.8 * dia)
+        intensidad: (0.25 + 0.75 * (this._niebla || 0.35)) * (0.2 + 0.8 * dia) * THREE.MathUtils.clamp(0.4 + 0.6 * mSol, 0.2, 1.8)
       });
     }
+    this.estadoLuzDia = {
+      dia, ocaso,
+      colorSol: colSol.clone(),
+      colorCielo: this.hemi.color.clone(),
+      intensidadSol: mSol,
+      intensidadAmbiente: mAmb,
+      exposicion: mExp
+    };
+    this._notificarLuzElementos();
+    if (this._profCueva > 0.001) this._aplicarOclusionCueva();
   }
   // modo: 'dinamico' (nubes animadas + sol HDR + estrellas, por defecto), 'foto' (fotos 360°) o 'procedural' (Sky clásico)
   setCielo(modo) {
@@ -1660,7 +1728,11 @@ export class Escena3D {
     if (!this.fotorrealismo.ibl) { this.scene.environment = null; return; }
     if (!this.scene.environment) return;
     const dia = this._dia == null ? 1 : this._dia;
-    this.scene.environmentIntensity = 0.16 + 0.34 * dia;   // el cielo aclara las caras a la sombra sin quemar el resto
+    const mAmb = this.iluminacion && this.iluminacion.intensidadAmbiente != null ? this.iluminacion.intensidadAmbiente : 1.0;
+    this._baseEnvInt = (0.28 + 0.44 * dia) * mAmb;   // el cielo aclara las caras a la sombra sin quemar el resto
+    const p = THREE.MathUtils.clamp(this._profCueva || 0, 0, 1);
+    const fEnv = 0.02 + 0.98 * Math.pow(1 - p, 1.55);
+    this.scene.environmentIntensity = this._baseEnvInt * fEnv;
   }
   setNubes(n) { // 0–1
     const u = this.cielo.material.uniforms;
@@ -1720,6 +1792,65 @@ export class Escena3D {
       c.updateProjectionMatrix();
     }
     actualizarLuzRebote(this.luzRebote, this.dirSol, this.foco, r, this._dia, this._ocaso, this.fotorrealismo.ibl);
+    const mAmb = this.iluminacion && this.iluminacion.intensidadAmbiente != null ? this.iluminacion.intensidadAmbiente : 1.0;
+    if (this.luzRebote) {
+      this._baseReboteInt = this.luzRebote.intensity * mAmb;
+      const p = THREE.MathUtils.clamp(this._profCueva || 0, 0, 1);
+      this.luzRebote.intensity = this._baseReboteInt * Math.pow(1 - p, 1.8);
+    }
+  }
+
+  // Oclusión subterránea real: al entrar en una cueva atenúa progresivamente el cielo (IBL/hemi),
+  // el rebote exterior sin sombras y la filtración solar/niebla diurna para que la luz venga
+  // de forma clara e inequívoca desde la puerta de entrada y las antorchas/braseros.
+  _aplicarOclusionCueva() {
+    const p = THREE.MathUtils.clamp(this._profCueva || 0, 0, 1);
+    const ext = 1 - p;
+    const fHemi = 0.03 + 0.97 * Math.pow(ext, 1.45);
+    const fEnv = 0.02 + 0.98 * Math.pow(ext, 1.55);
+    const fPlana = 0.04 + 0.96 * Math.pow(ext, 1.45);
+    const fReb = Math.pow(ext, 1.8);
+    const fSol = 0.02 + 0.98 * Math.pow(ext, 1.35);
+
+    if (this._baseHemiInt != null) this.hemi.intensity = this._baseHemiInt * fHemi;
+    if (this._basePlanaInt != null) this.luzPlana.intensity = this._basePlanaInt * fPlana;
+    if (this.luzRebote && this._baseReboteInt != null) this.luzRebote.intensity = this._baseReboteInt * fReb;
+    if (this.scene.environment && this._baseEnvInt != null) this.scene.environmentIntensity = this._baseEnvInt * fEnv;
+    if (this._baseSolInt != null && this._baseSolColor) {
+      const solInt = this._baseSolInt * fSol;
+      if (this.csm) this.csm.aplicarLuz(this._baseSolColor, solInt);
+      else this.sol.intensity = solInt;
+    }
+    if (this.scene.fog && this._colorNiebla) {
+      if (!this._colorNieblaCueva) this._colorNieblaCueva = new THREE.Color('#090b10');
+      this.scene.fog.color.copy(this._colorNiebla).lerp(this._colorNieblaCueva, p * 0.94);
+    }
+    this._habiaOclusionCueva = p > 0.001;
+  }
+
+  _actualizarOclusionCueva(camara, dt) {
+    let profObj = 0;
+    if (camara && this.sdk && typeof this.sdk.estaEnCueva === 'function') {
+      const en = this.sdk.estaEnCueva(camara.position.x, camara.position.y, camara.position.z, 0.9);
+      if (en && en.q) {
+        let dBoca = Math.max(0, en.q.sDist || 0);
+        if (en.cv && en.cv.tunel && en.cv.longitudTotal) {
+          dBoca = Math.min(dBoca, Math.max(0, en.cv.longitudTotal - (en.q.sDist || 0)));
+        }
+        const zTrans = Math.max(7.5, Math.min(18.0, (en.q.halfW || 6) * 1.45));
+        const u = THREE.MathUtils.clamp(dBoca / zTrans, 0, 1);
+        const s = u * u * (3 - 2 * u);
+        // Incluso justo bajo el dintel ya estamos a resguardo del cielo abierto; hacia el fondo alcanza 1.0
+        profObj = 0.28 + 0.72 * s;
+      }
+    }
+    const prev = this._profCueva || 0;
+    const k = dt > 0 ? (1 - Math.exp(-6.0 * dt)) : 1;
+    const sig = prev + (profObj - prev) * k;
+    this._profCueva = Math.abs(sig - profObj) < 0.0005 ? profObj : sig;
+    if (this._profCueva > 0.0005 || this._habiaOclusionCueva) {
+      this._aplicarOclusionCueva();
+    }
   }
 
   // --- API pública del motor de fotorrealismo (usada por Editor, Visor y cualquier juego futuro) ---
@@ -1860,8 +1991,8 @@ export class Escena3D {
         reb: uT && uT.uReboteActivo ? uT.uReboteActivo.value : 1,
         cRup: uC && uC.uRuptura ? uC.uRuptura.value : 1,
         solInt: this.sol.intensity,
-        c1Int: this.csm ? this.csm.cascadas[1].luz.intensity : 0,
-        c2Int: this.csm ? this.csm.cascadas[2].luz.intensity : 0,
+        c1Int: this.csm && this.csm.sol1 ? this.csm.sol1.intensity : 0,
+        c2Int: this.csm && this.csm.sol2 ? this.csm.sol2.intensity : 0,
         cieloReal: this.cieloDinamico ? this.cieloDinamico.uniforms.uRealismo.value : 1
       };
       this.scene.environment = null;
@@ -1873,7 +2004,10 @@ export class Escena3D {
       const dia = this._dia == null ? 1 : this._dia;
       this.luzPlana.intensity = 0.35 + 0.65 * dia;
       this.sol.intensity = 0.15 + 1.8 * dia;
-      if (this.csm) { this.csm.cascadas[1].luz.intensity = 0; this.csm.cascadas[2].luz.intensity = 0; }
+      if (this.csm) {
+        if (this.csm.sol1) this.csm.sol1.intensity = 0;
+        if (this.csm.sol2) this.csm.sol2.intensity = 0;
+      }
       this.renderer.shadowMap.enabled = false;
       this.renderer.toneMapping = THREE.NoToneMapping;
       this.renderer.toneMappingExposure = 1.0;
@@ -1893,7 +2027,10 @@ export class Escena3D {
       this.luzRebote.intensity = s.rebInt;
       this.luzPlana.intensity = s.planaInt;
       this.sol.intensity = s.solInt;
-      if (this.csm) { this.csm.cascadas[1].luz.intensity = s.c1Int; this.csm.cascadas[2].luz.intensity = s.c2Int; }
+      if (this.csm) {
+        if (this.csm.sol1) this.csm.sol1.intensity = s.c1Int;
+        if (this.csm.sol2) this.csm.sol2.intensity = s.c2Int;
+      }
       this.renderer.shadowMap.enabled = s.sm;
       this.renderer.toneMapping = s.tm;
       this.renderer.toneMappingExposure = s.exp;
@@ -1907,10 +2044,65 @@ export class Escena3D {
     }
   }
 
+  // Presupuesto dinámico de luces puntuales/foco activas para no exceder jamás MAX_FRAGMENT_UNIFORM_VECTORS (256) en WebGL
+  _aplicarPresupuestoLuces(camara) {
+    if (!this.scene) return;
+    const ahora = this.reloj || 0;
+    if (this._lucesDinamicasSucias || !this._lucesPuntuales || !this._lucesSpot || (ahora - (this._tScanLuces || -9) > 1.5)) {
+      const pts = [];
+      const spots = [];
+      this.scene.traverse(o => {
+        if (o.isPointLight) pts.push(o);
+        else if (o.isSpotLight) spots.push(o);
+      });
+      this._lucesPuntuales = pts;
+      this._lucesSpot = spots;
+      this._lucesDinamicasSucias = false;
+      this._tScanLuces = ahora;
+    }
+    const MAX_PT = 10;
+    const MAX_SP = 2;
+    const pts = this._lucesPuntuales;
+    const spots = this._lucesSpot;
+    if (pts.length <= MAX_PT && spots.length <= MAX_SP) {
+      for (let i = 0; i < pts.length; i++) pts[i].visible = true;
+      for (let i = 0; i < spots.length; i++) spots[i].visible = true;
+      return;
+    }
+    if (!this._vTmpLuz) this._vTmpLuz = new THREE.Vector3();
+    const vTmp = this._vTmpLuz;
+    const cp = camara ? camara.position : null;
+
+    const priorizar = (lista, limite) => {
+      if (lista.length <= limite) {
+        for (let i = 0; i < lista.length; i++) lista[i].visible = true;
+        return;
+      }
+      const cand = [];
+      for (let i = 0; i < lista.length; i++) {
+        const l = lista[i];
+        if (l.intensity <= 0.005) { l.visible = false; continue; }
+        l.getWorldPosition(vTmp);
+        const d2 = cp ? vTmp.distanceToSquared(cp) : 0;
+        const alc = Math.max(8, l.distance || 24);
+        // Puntuación: prioriza luces dentro de su alcance y cercanas a la cámara
+        const score = d2 / (alc * alc * 0.35 + 16);
+        cand.push({ l, score });
+      }
+      cand.sort((a, b) => a.score - b.score);
+      for (let i = 0; i < cand.length; i++) {
+        cand[i].l.visible = i < limite;
+      }
+    };
+    priorizar(pts, MAX_PT);
+    priorizar(spots, MAX_SP);
+  }
+
   // Render principal del motor (usa EffectComposer si aplica, y soporta comparador dividido en vivo)
   render(camara) {
     if (!camara) return;
     this._ultimaCamara = camara;
+    this._aplicarPresupuestoLuces(camara);
     if (!this.post) {
       const f = this.fotorrealismo;
       const perf = PERFILES_RENDIMIENTO[f.perfil] || PERFILES_RENDIMIENTO.equilibrado;
@@ -1945,6 +2137,12 @@ export class Escena3D {
     setPackPBR(this.fotorrealismo.packPbr, esc.terreno && esc.terreno.bioma);
     this.pradera.usar(esc, this);
     this._muestrasCaminos = null;
+    const amb = esc.ambiente || {};
+    this.iluminacion = {
+      exposicion: amb.exposicion == null ? 1.0 : THREE.MathUtils.clamp(Number(amb.exposicion), 0.25, 2.2),
+      intensidadSol: amb.intensidadSol == null ? 1.0 : THREE.MathUtils.clamp(Number(amb.intensidadSol), 0, 2.5),
+      intensidadAmbiente: amb.intensidadAmbiente == null ? 1.0 : THREE.MathUtils.clamp(Number(amb.intensidadAmbiente), 0, 2.5)
+    };
     this.construirTerreno();
     this.construirAgua();
     this.construirCaminos();
@@ -1974,6 +2172,7 @@ export class Escena3D {
     else { this.mezcla = null; m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, map: this.texSuelo }); }
     this.terreno = new THREE.Mesh(geo, m);
     this._sincronizarShaderTerreno();
+    this._sincronizarCuevasTerreno();
     this.terreno.receiveShadow = true; this.terreno.castShadow = this.o.calidad === 'alta';
     this.terreno.name = 'terreno';
     this.gTerreno.add(this.terreno);
@@ -2036,6 +2235,7 @@ export class Escena3D {
       this.terreno.geometry.computeVertexNormals();
       this.terreno.geometry.computeBoundingSphere(); this.terreno.geometry.computeBoundingBox();
       this._actualizarFalda();
+      this._sincronizarCuevasTerreno();
     }
     if (this.adaptativo) this._trozosTerreno();
   }
@@ -2194,7 +2394,14 @@ export class Escena3D {
   construirCaminos() {
     this._muestrasCaminos = null;
     this.pradera.invalidar();
-    for (const o of this.gCaminos.children.slice()) { this.gCaminos.remove(o); o.geometry && o.geometry.dispose(); }
+    const compartidos = new Set([this._geoRocaRio, this._matRocaRio, this._matEstelaRio, this._matRio, this._matCamino]);
+    for (const o of this.gCaminos.children.slice()) {
+      this.gCaminos.remove(o);
+      o.traverse(n => {
+        if (n.geometry && !compartidos.has(n.geometry)) n.geometry.dispose();
+        if (n.material && !Array.isArray(n.material) && !compartidos.has(n.material)) n.material.dispose();
+      });
+    }
     for (const c of this.esc.caminos) this.gCaminos.add(this._mallaCamino(c));
     this.construirBarreras();
   }
@@ -2211,27 +2418,387 @@ export class Escena3D {
       this.gBarreras.add(im);
     }
   }
+  _recursosRio() {
+    if (!this._geoRocaRio) {
+      const geo = new THREE.IcosahedronGeometry(1, 2);
+      const pos = geo.attributes.position;
+      const col = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const f1 = Math.sin(x * 3.1 + y * 2.4) * Math.cos(z * 2.9 - y * 1.7);
+        const f2 = Math.sin(x * 6.4 - z * 5.2) * 0.45;
+        const r = 0.88 + f1 * 0.14 + f2 * 0.06;
+        x *= r; y *= r * 0.74; z *= r;
+        pos.setXYZ(i, x, y, z);
+        // Base húmeda oscura junto al agua y musgo verdoso en la coronación
+        const hNorm = THREE.MathUtils.clamp((y + 0.65) / 1.3, 0, 1);
+        const esMusgo = hNorm > 0.62 ? (hNorm - 0.62) / 0.38 : 0;
+        const osc = 0.72 + hNorm * 0.28;
+        col[i * 3]     = THREE.MathUtils.lerp(0.24 * osc, 0.22, esMusgo * 0.58);
+        col[i * 3 + 1] = THREE.MathUtils.lerp(0.25 * osc, 0.34, esMusgo * 0.65);
+        col[i * 3 + 2] = THREE.MathUtils.lerp(0.24 * osc, 0.18, esMusgo * 0.55);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.computeVertexNormals();
+      this._geoRocaRio = geo;
+      this._matRocaRio = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.52, metalness: 0.05
+      });
+    }
+    if (!this._matEstelaRio) {
+      this._matEstelaRio = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        uniforms: { uTiempo: this.tiempoAgua },
+        vertexShader: `
+          attribute float aFase;
+          attribute float aFuerza;
+          varying vec2 vUv;
+          varying float vFase;
+          varying float vFuerza;
+          void main() {
+            vUv = uv;
+            vFase = aFase;
+            vFuerza = aFuerza;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTiempo;
+          varying vec2 vUv;
+          varying float vFase;
+          varying float vFuerza;
+          float hash21(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+          }
+          float noise2(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+              mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+          void main() {
+            // u en [-1, 1] lateral; v en [-0.28, 1.0] (negativo: choque frontal agua arriba; positivo: estela y remolinos agua abajo)
+            float u = (vUv.x - 0.5) * 2.0;
+            float au = abs(u);
+            float v = vUv.y * 1.28 - 0.28;
+            float t = uTiempo * (1.35 + vFuerza * 0.55) + vFase;
+
+            // 1) Ola frontal de impacto (bow wave) donde el agua choca con la cara anterior de la roca
+            float arcoFrente = exp(-pow((v + 0.05 - au * au * 0.26) * 8.5, 2.0)) * smoothstep(0.68, 0.16, au) * smoothstep(-0.28, -0.02, v);
+
+            // 2) Estela en V dividida que rodea ambos flancos de la roca
+            float centroBrazo = 0.22 + max(0.0, v) * 0.54;
+            float distBrazo = abs(au - centroBrazo);
+            float estelaV = exp(-pow(distBrazo / (0.11 + max(0.0, v) * 0.12), 2.0))
+                          * smoothstep(-0.06, 0.08, v) * smoothstep(1.0, 0.22, v);
+
+            // 3) Doble remolino turbulento contrarrotatorio en la zona de sombra detrás de la roca
+            vec2 pRem = vec2(au - 0.18, v - 0.24);
+            float rRem = length(pRem);
+            float ang = atan(pRem.y, pRem.x) + t * 2.6 * sign(u + 0.0001) + rRem * 7.5;
+            float espiral = 0.5 + 0.5 * sin(ang * 2.0 - rRem * 9.0);
+            float bolsaRem = smoothstep(0.42, 0.06, rRem) * smoothstep(0.04, 0.20, v) * smoothstep(0.86, 0.30, v);
+            float remolinos = bolsaRem * (0.45 + 0.55 * espiral);
+
+            // Ruido animado que rompe la espuma en hilos orgánicos
+            float n1 = noise2(vec2(u * 5.2, v * 7.0 - t * 2.1));
+            float n2 = noise2(vec2(u * 10.5 + n1 * 1.4, v * 12.0 - t * 3.1));
+            float espuma = (arcoFrente * 1.15 + estelaV * (0.55 + 0.65 * n1) + remolinos * (0.52 + 0.65 * n2));
+            espuma *= smoothstep(0.20, 0.72, n1 * 0.55 + n2 * 0.45 + arcoFrente * 0.48);
+
+            float fadeBorde = smoothstep(1.0, 0.72, au) * smoothstep(1.0, 0.76, v) * smoothstep(-0.28, -0.14, v);
+            float alpha = clamp(espuma * fadeBorde * (0.55 + vFuerza * 0.38), 0.0, 0.88);
+            if (alpha < 0.015) discard;
+            vec3 col = mix(vec3(0.76, 0.91, 0.94), vec3(0.96, 0.99, 1.0), clamp(arcoFrente * 0.8 + n2 * 0.65, 0.0, 1.0));
+            gl_FragColor = vec4(col, alpha);
+          }
+        `
+      });
+    }
+    if (!this._texGotaRio) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 64;
+      const c2 = cv.getContext('2d');
+      const gr = c2.createRadialGradient(32, 32, 2, 32, 32, 30);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.45, 'rgba(225,246,252,0.75)');
+      gr.addColorStop(1, 'rgba(200,235,245,0)');
+      c2.fillStyle = gr;
+      c2.fillRect(0, 0, 64, 64);
+      this._texGotaRio = new THREE.CanvasTexture(cv);
+      this._texGotaRio.colorSpace = THREE.SRGBColorSpace;
+    }
+  }
   _mallaRio(c) {
-    const esc = this.esc, mu = E.muestrearCamino(c, 1.5), g = new THREE.BufferGeometry();
+    const esc = this.esc, mu = E.muestrearCamino(c, 1.35), g = new THREE.BufferGeometry();
+    const grp = new THREE.Group();
+    grp.userData.caminoId = c.id;
+    const rocasRio = [];
+
     if (mu.length >= 2) {
-      const niv = E.nivelesRio(esc, c, mu), cruz = [-1.1, -0.8, -0.55, -0.35, -0.15, 0, 0.15, 0.35, 0.55, 0.8, 1.1], W = cruz.length; // ancha: la orilla la marca el terreno
-      const pos = [], uv = [], idx = [], prof = [];
+      const niv = E.nivelesRio(esc, c, mu);
+      const cruz = [-1.1, -0.82, -0.58, -0.38, -0.2, 0, 0.2, 0.38, 0.58, 0.82, 1.1], W = cruz.length;
+      const tang = [];
+      const pend = [];
       for (let k = 0; k < mu.length; k++) {
-        const a = mu[Math.max(0, k - 1)], b = mu[Math.min(mu.length - 1, k + 1)];
-        let dx = b.x - a.x, dz = b.z - a.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        for (const u of cruz) { const x = mu[k].x - dz * u * c.ancho, z = mu[k].z + dx * u * c.ancho; pos.push(x, niv[k], z); uv.push((u + 0.5) * c.ancho / 5, mu[k].d / 5); prof.push(Math.abs(u) >= 0.8 ? Math.min(-0.35, niv[k] - E.alturaEn(esc, x, z)) : niv[k] - E.alturaEn(esc, x, z)); } // el borde exterior, siempre fuera del agua
+        const k0 = Math.max(0, k - 1), k1 = Math.min(mu.length - 1, k + 1);
+        const a = mu[k0], b = mu[k1];
+        let dx = b.x - a.x, dz = b.z - a.z;
+        const l = Math.hypot(dx, dz) || 1;
+        dx /= l; dz /= l;
+        tang.push({ dx, dz });
+        const dSpan = Math.max(0.5, (b.d - a.d) || l);
+        pend.push(Math.max(0, (niv[k0] - niv[k1]) / dSpan));
+      }
+
+      // Evitar colocar rocas del lecho donde haya puentes o cruces con caminos
+      const evitar = [];
+      if (typeof E.crucesCaminoRio === 'function') {
+        for (const cr of E.crucesCaminoRio(esc)) {
+          if (cr.rio === c || (cr.rio && cr.rio.id === c.id)) evitar.push({ x: cr.x, z: cr.z, r: Math.max(5.5, c.ancho * 1.1) });
+        }
+      }
+      for (const el of (esc.elementos || [])) {
+        if (el.tipo === 'puente' || el.tipo === 'puente_colgante') {
+          evitar.push({ x: el.x, z: el.z, r: Math.max(6.5, ((el.props && el.props.largo) || 10) * 0.65) });
+        }
+      }
+
+      // Generador pseudoaleatorio determinista por río para rocas sumergidas/emergentes
+      let seed = 1337;
+      const cid = String(c.id || c.nombre || 'rio');
+      for (let i = 0; i < cid.length; i++) seed = (seed * 31 + cid.charCodeAt(i)) >>> 0;
+      const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+      // Colocar rocas asentadas en el lecho del río (en rápidos y meandros)
+      const pasoPiedras = Math.max(6.5, Math.min(11.5, c.ancho * 1.65));
+      let sigDist = 4.5 + rnd() * 3.5;
+      for (let k = 2; k < mu.length - 2 && rocasRio.length < 24; k++) {
+        if (mu[k].d < sigDist) continue;
+        const { dx, dz } = tang[k];
+        const sl = pend[k];
+        const nx = -dz, nz = dx;
+        const uLat = (rnd() - 0.5) * 0.78;
+        const rx = mu[k].x + nx * uLat * c.ancho;
+        const rz = mu[k].z + nz * uLat * c.ancho;
+        if (evitar.some(ev => Math.hypot(rx - ev.x, rz - ev.z) < ev.r)) {
+          sigDist = mu[k].d + 3.5;
+          continue;
+        }
+        const yAgua = niv[k];
+        const yLecho = E.alturaEn(esc, rx, rz);
+        const hAgua = yAgua - yLecho;
+        if (hAgua < 0.08) { sigDist = mu[k].d + 3.0; continue; }
+
+        const radBase = THREE.MathUtils.clamp(c.ancho * (0.11 + rnd() * 0.11), 0.36, 1.32);
+        const sobreAgua = Math.min(radBase * 0.58, 0.14 + rnd() * 0.34);
+        const yFondo = yLecho - radBase * 0.35;
+        const yCima = yAgua + sobreAgua;
+        const alturaTotal = Math.max(radBase * 0.9, yCima - yFondo);
+        rocasRio.push({
+          x: rx, z: rz, yAgua, yCentro: (yFondo + yCima) * 0.5,
+          rx: radBase * (0.9 + rnd() * 0.35),
+          ry: alturaTotal * 0.5 / 0.74,
+          rz: radBase * (0.85 + rnd() * 0.32),
+          r: radBase,
+          rotY: Math.atan2(dx, dz) + (rnd() - 0.5) * 1.4,
+          dx, dz,
+          fuerza: THREE.MathUtils.clamp(0.45 + sl * 4.5 + (1 - Math.abs(uLat)) * 0.35, 0.38, 1.35),
+          fase: rnd() * 20.0
+        });
+        // A veces añadir una piedra satélite pequeña creando un estrechamiento de rápidos
+        if (sl > 0.035 && rnd() < 0.45 && rocasRio.length < 24) {
+          const lado2 = uLat >= 0 ? -1 : 1;
+          const offLat = uLat * c.ancho + lado2 * (radBase * 1.55 + rnd() * 0.7);
+          if (Math.abs(offLat) < c.ancho * 0.46) {
+            const sx = mu[k].x + nx * offLat + dx * (rnd() - 0.5) * 1.2;
+            const sz = mu[k].z + nz * offLat + dz * (rnd() - 0.5) * 1.2;
+            const yL2 = E.alturaEn(esc, sx, sz);
+            if (yAgua - yL2 > 0.06) {
+              const r2 = radBase * (0.55 + rnd() * 0.28);
+              const yF2 = yL2 - r2 * 0.35, yC2 = yAgua + 0.10 + rnd() * 0.22;
+              rocasRio.push({
+                x: sx, z: sz, yAgua, yCentro: (yF2 + yC2) * 0.5,
+                rx: r2 * 1.05, ry: Math.max(r2 * 0.85, yC2 - yF2) * 0.5 / 0.74, rz: r2 * 0.95,
+                r: r2, rotY: rnd() * Math.PI * 2, dx, dz,
+                fuerza: THREE.MathUtils.clamp(0.42 + sl * 4.2, 0.35, 1.2), fase: rnd() * 20.0
+              });
+            }
+          }
+        }
+        sigDist = mu[k].d + pasoPiedras * (sl > 0.04 ? 0.65 : 1.0) * (0.75 + rnd() * 0.55);
+      }
+
+      // Construir cinta de agua con atributos aProf, aOrilla y aRapido (pendiente + física de choque con rocas)
+      const pos = [], uv = [], idx = [], prof = [], ori = [], rap = [];
+      for (let k = 0; k < mu.length; k++) {
+        const { dx, dz } = tang[k];
+        const rapPend = THREE.MathUtils.smoothstep(pend[k], 0.028, 0.16);
+        for (const u of cruz) {
+          const x = mu[k].x - dz * u * c.ancho;
+          const z = mu[k].z + dx * u * c.ancho;
+          const h = Math.abs(u) >= 0.8 ? Math.min(-0.35, niv[k] - E.alturaEn(esc, x, z)) : niv[k] - E.alturaEn(esc, x, z);
+          pos.push(x, niv[k], z);
+          uv.push((u + 0.5) * c.ancho / 5, mu[k].d / 5);
+          prof.push(h);
+
+          // Distancia a orilla (bordes del cauce y rocas emergentes)
+          let o = h <= 0 ? 0 : Math.min(2.0, Math.max(0.05, (0.75 - Math.abs(u)) * c.ancho));
+          let rVal = rapPend * (0.55 + 0.45 * (1 - Math.abs(u)));
+
+          for (let ri = 0; ri < rocasRio.length; ri++) {
+            const rk = rocasRio[ri];
+            const ox = x - rk.x, oz = z - rk.z;
+            const d2 = ox * ox + oz * oz;
+            const maxR = rk.r * 5.2;
+            if (d2 > maxR * maxR) continue;
+            const d = Math.sqrt(d2);
+            o = Math.min(o, Math.max(0.02, d - rk.r * 0.92));
+
+            // Coordenadas locales alineadas con la corriente: along < 0 (agua arriba), along > 0 (estela agua abajo)
+            const along = ox * rk.dx + oz * rk.dz;
+            const lat = Math.abs(-ox * rk.dz + oz * rk.dx);
+            // Choque frontal (bow wave)
+            if (along >= -rk.r * 1.9 && along <= rk.r * 0.45 && lat < rk.r * 1.45) {
+              const fFrontal = Math.exp(-Math.pow((along + rk.r * 0.72) / (rk.r * 0.65), 2)) * (1 - lat / (rk.r * 1.45));
+              rVal = Math.max(rVal, fFrontal * 1.15 * rk.fuerza);
+            }
+            // Estela en V y remolino detrás de la piedra
+            if (along >= -rk.r * 0.15 && along <= rk.r * 4.8) {
+              const tA = Math.max(0, along) / (rk.r * 4.8);
+              const brazo = rk.r * (0.72 + tA * 1.35);
+              const fV = Math.exp(-Math.pow((lat - brazo) / (rk.r * (0.48 + tA * 0.4)), 2)) * (1 - tA * 0.88);
+              const fRem = (lat < rk.r * 1.15 ? (1 - lat / (rk.r * 1.15)) : 0) * Math.sin(Math.min(1, tA * 1.25) * Math.PI);
+              rVal = Math.max(rVal, (fV * 0.95 + fRem * 0.85) * rk.fuerza);
+            }
+          }
+          ori.push(o);
+          rap.push(Math.min(1.35, rVal));
+        }
         if (k > 0) for (let q = 0; q < W - 1; q++) { const a0 = (k - 1) * W + q, a1 = a0 + 1, b0 = k * W + q, b1 = b0 + 1; idx.push(a0, a1, b0, a1, b1, b0); }
       }
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       g.setAttribute('aProf', new THREE.Float32BufferAttribute(prof, 1));
+      g.setAttribute('aOrilla', new THREE.Float32BufferAttribute(ori, 1));
+      g.setAttribute('aRapido', new THREE.Float32BufferAttribute(rap, 1));
       g.setIndex(idx); g.computeVertexNormals();
     }
     // río abajo: las ondas avanzan en el sentido del camino (v crece con la distancia)
     if (!this._matRio) this._matRio = this.crearMaterialAgua({ flujo: [0.08, -1], colorSomero: '#4d6f5c', colorHondo: '#0c2f36', hondura: 0.7 });
-    const m = new THREE.Mesh(g, this._matRio);
-    m.receiveShadow = true; m.userData.caminoId = c.id; m.renderOrder = 2;
-    return m;
+    const mAgua = new THREE.Mesh(g, this._matRio);
+    mAgua.receiveShadow = true; mAgua.userData.caminoId = c.id; mAgua.renderOrder = 2;
+    grp.add(mAgua);
+
+    // Instanciar rocas del río + estelas/remolinos animados + salpicaduras de choque
+    if (rocasRio.length) {
+      this._recursosRio();
+      const imRocas = new THREE.InstancedMesh(this._geoRocaRio, this._matRocaRio, rocasRio.length);
+      const dummy = new THREE.Object3D();
+      const colInst = new THREE.Color();
+      for (let i = 0; i < rocasRio.length; i++) {
+        const rk = rocasRio[i];
+        dummy.position.set(rk.x, rk.yCentro, rk.z);
+        dummy.rotation.set(((i * 17) % 10) * 0.04, rk.rotY, ((i * 23) % 10) * 0.04);
+        dummy.scale.set(rk.rx, rk.ry, rk.rz);
+        dummy.updateMatrix();
+        imRocas.setMatrixAt(i, dummy.matrix);
+        const tC = 0.84 + ((i * 37) % 100) / 300;
+        colInst.setRGB(tC, tC * 1.02, tC * 0.96);
+        imRocas.setColorAt(i, colInst);
+      }
+      imRocas.castShadow = true;
+      imRocas.receiveShadow = true;
+      imRocas.computeBoundingSphere();
+      grp.add(imRocas);
+
+      // 1 solo Mesh combinado con las estelas de choque y remolinos alrededor de cada roca
+      const ePos = [], eUv = [], eFase = [], eFuerza = [], eIdx = [];
+      for (let i = 0; i < rocasRio.length; i++) {
+        const rk = rocasRio[i];
+        const nx = -rk.dz, nz = rk.dx;
+        const wLat = rk.r * 2.45;
+        const lFrente = -rk.r * 1.35;
+        const lCola = rk.r * 4.75;
+        const yW = rk.yAgua + 0.045;
+        const base = i * 4;
+        const ptsQ = [
+          { lat: -wLat, al: lFrente, u: 0, v: 0 },
+          { lat:  wLat, al: lFrente, u: 1, v: 0 },
+          { lat: -wLat, al: lCola,   u: 0, v: 1 },
+          { lat:  wLat, al: lCola,   u: 1, v: 1 }
+        ];
+        for (const pq of ptsQ) {
+          ePos.push(rk.x + nx * pq.lat + rk.dx * pq.al, yW, rk.z + nz * pq.lat + rk.dz * pq.al);
+          eUv.push(pq.u, pq.v);
+          eFase.push(rk.fase);
+          eFuerza.push(rk.fuerza);
+        }
+        eIdx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      }
+      const geoEst = new THREE.BufferGeometry();
+      geoEst.setAttribute('position', new THREE.Float32BufferAttribute(ePos, 3));
+      geoEst.setAttribute('uv', new THREE.Float32BufferAttribute(eUv, 2));
+      geoEst.setAttribute('aFase', new THREE.Float32BufferAttribute(eFase, 1));
+      geoEst.setAttribute('aFuerza', new THREE.Float32BufferAttribute(eFuerza, 1));
+      geoEst.setIndex(eIdx);
+      const mEstelas = new THREE.Mesh(geoEst, this._matEstelaRio);
+      mEstelas.renderOrder = 3;
+      grp.add(mEstelas);
+
+      // Salpicaduras ligeras donde la corriente impacta contra las rocas
+      const gotasPorRoca = 6;
+      const nGotas = Math.min(132, rocasRio.length * gotasPorRoca);
+      const posG = new Float32Array(nGotas * 3);
+      const semG = [];
+      for (let i = 0; i < nGotas; i++) {
+        const rk = rocasRio[i % rocasRio.length];
+        const lado = (i % 2 === 0 ? 1 : -1) * (0.25 + ((i * 19) % 10) * 0.08);
+        semG.push({
+          rk,
+          lado,
+          f0: ((i * 0.6180339) % 1),
+          vel: 1.35 + ((i * 29) % 10) * 0.12 * rk.fuerza,
+          hMax: (0.22 + ((i * 13) % 10) * 0.045) * rk.fuerza,
+          alcance: rk.r * (0.75 + ((i * 23) % 10) * 0.08)
+        });
+      }
+      const geoG = new THREE.BufferGeometry();
+      geoG.setAttribute('position', new THREE.BufferAttribute(posG, 3));
+      const matG = new THREE.PointsMaterial({
+        map: this._texGotaRio, color: '#eefaff', size: 0.24,
+        transparent: true, opacity: 0.72, depthWrite: false, sizeAttenuation: true
+      });
+      const ptsSpray = new THREE.Points(geoG, matG);
+      ptsSpray.renderOrder = 4;
+      ptsSpray.frustumCulled = false;
+      grp.add(ptsSpray);
+
+      const animarSpray = (t) => {
+        const arr = geoG.attributes.position.array;
+        for (let i = 0; i < nGotas; i++) {
+          const s = semG[i];
+          const rk = s.rk;
+          const nx = -rk.dz, nz = rk.dx;
+          const u = (t * s.vel + s.f0) % 1;
+          // Arco balístico desde la cara de impacto hacia los flancos y corriente abajo
+          const along = -rk.r * 0.85 + u * (rk.r * 1.85 + s.alcance);
+          const lat = s.lado * rk.r * (0.45 + u * 1.45);
+          const y = rk.yAgua + 0.04 + 4 * u * (1 - u) * s.hMax;
+          arr[i * 3]     = rk.x + rk.dx * along + nx * lat;
+          arr[i * 3 + 1] = y;
+          arr[i * 3 + 2] = rk.z + rk.dz * along + nz * lat;
+        }
+        geoG.attributes.position.needsUpdate = true;
+      };
+      animarSpray(0);
+      grp.userData.animar = animarSpray;
+    }
+
+    return grp;
   }
   _mallaCamino(c) {
     const esc = this.esc;
@@ -2328,6 +2895,7 @@ export class Escena3D {
   _ctx(el) {
     const self = this;
     return {
+      escena: this,
       esc: this.esc, editor: this.o.editor, etiquetas: this.o.etiquetas, mostrarAreas: this.o.mostrarAreas,
       baseY: this._baseY(el),
       cargarModelo: ruta => self.cargarModelo(ruta),
@@ -2339,16 +2907,84 @@ export class Escena3D {
       pbr: this.fotorrealismo.pbr,
       materialAgua: opts => self.crearMaterialAgua(opts),
       materialLava: opts => materialLava(Object.assign({ tiempo: self.tiempoAgua }, opts)),
+      tiempoAgua: self.tiempoAgua,
       tiempo: () => self.tiempoJuego(),
+      estadoLuzDia: self.estadoLuzDia,
       calidad: self.o.calidad,
       alCambiar: () => self.o.alCambiar && self.o.alCambiar()
     };
   }
   _baseY(el) { return E.alturaEn(this.esc, el.x, el.z) + (el.y || 0); }
+  _sincronizarCuevasTerreno() {
+    const u = this.terreno && this.terreno.material && this.terreno.material.userData && this.terreno.material.userData.u;
+    if (!u || !u.uNumCuevas || !this.esc) return;
+    const cuevas = (this.esc.elementos || []).filter(e => e.tipo === 'cueva');
+    let nBocas = 0;
+    let nCams = 0;
+    for (let i = 0; i < cuevas.length; i++) {
+      const el = cuevas[i], p = el.props || {}, s = el.escala || 1;
+      const baseY = this._baseY(el);
+      const rot = (el.rotY || 0) * DEG;
+      const cs = Math.cos(rot), sn = Math.sin(rot);
+      const esp = E && E.calcularEspinaCueva ? E.calcularEspinaCueva(el, { conEscala: true }) : null;
+
+      const esMoria = p.perfilBoveda === 'moria';
+      const flagBoca = esMoria ? 2.0 : 1.0;
+
+      // 1) Boca de entrada (siempre recortada limpia en la ladera)
+      const maxBocas = u.uCuevaPos.value.length;
+      if (nBocas < maxBocas) {
+        const wBoca = Math.max(3, p.ancho || 6.5) * s * 0.5;
+        const hBoca = Math.max(2.5, p.alto || 5.0) * s;
+        const profBoca = esp ? Math.min(esp.longitudTotal, Math.max(5.5 * s, wBoca * 1.4)) : Math.max(6, p.fondo || 18) * s;
+        u.uCuevaPos.value[nBocas].set(el.x, baseY, el.z, rot);
+        u.uCuevaDim.value[nBocas].set(wBoca, hBoca, profBoca, flagBoca);
+        nBocas++;
+      }
+
+      // 2) Boca de salida (si es túnel pasante)
+      if (esp && p.tunel && esp.bocaSalida && nBocas < maxBocas) {
+        const bs = esp.bocaSalida;
+        const wx = el.x + bs.x * cs + bs.z * sn;
+        const wz = el.z - bs.x * sn + bs.z * cs;
+        // La boca de salida apunta hacia afuera en dirección +t (inversa a entrada)
+        const thetaOut = Math.atan2(bs.tx, -bs.tz);
+        const rotSalida = rot - thetaOut + Math.PI;
+        u.uCuevaPos.value[nBocas].set(wx, baseY, wz, rotSalida);
+        u.uCuevaDim.value[nBocas].set(bs.halfW, bs.alto, Math.max(5.0 * s, bs.halfW * 1.4), flagBoca);
+        nBocas++;
+      }
+
+      // 3) Recortes volumétricos por cámara / espina para que nunca asome terreno dentro de bóvedas curvas
+      if (esp && u.uCuevaCamPos && u.uCuevaCamH) {
+        const ms = esp.muestras;
+        const pasoDist = Math.max(3.4 * s, esp.longitudTotal / Math.max(4, Math.floor(24 / Math.max(1, cuevas.length))));
+        let ultDist = -999;
+        for (let k = 0; k < ms.length && nCams < 24; k++) {
+          const m = ms[k];
+          const esUltimo = k === ms.length - 1;
+          if (m.dist - ultDist < pasoDist && !esUltimo) continue;
+          ultDist = m.dist;
+          const wx = el.x + m.x * cs + m.z * sn;
+          const wz = el.z - m.x * sn + m.z * cs;
+          u.uCuevaCamPos.value[nCams].set(wx, baseY, wz, m.halfW * 1.02);
+          const rawH = (esMoria ? -1 : 1) * m.alto * 1.03;
+          const pack = u.uCuevaCamH.value[nCams >> 2];
+          if (pack && typeof pack.setComponent === 'function') pack.setComponent(nCams & 3, rawH);
+          else u.uCuevaCamH.value[nCams] = rawH;
+          nCams++;
+        }
+      }
+    }
+    u.uNumCuevas.value = nBocas;
+    if (u.uNumCuevaCams) u.uNumCuevaCams.value = nCams;
+  }
   reconstruirElementos() {
     this.pradera.invalidar();
     for (const id of Array.from(this.objetos.keys())) this.quitarElemento(id);
     for (const el of this.esc.elementos) this.actualizarElemento(el);
+    this._sincronizarCuevasTerreno();
+    this._lucesDinamicasSucias = true;
   }
   actualizarElemento(el) {
     this.quitarElemento(el.id);
@@ -2361,6 +2997,7 @@ export class Escena3D {
     this.colocar(el, g);
     this.gElementos.add(g);
     this.objetos.set(el.id, g);
+    this._lucesDinamicasSucias = true;
     // Contorno de las áreas
     const def = E.TIPOS[el.tipo];
     if (def && def.forma === 'area' && (this.o.editor || this.o.mostrarAreas)) {
@@ -2380,6 +3017,7 @@ export class Escena3D {
     g.rotation.set(0, area ? 0 : (el.rotY || 0) * DEG, 0);
     g.scale.setScalar(area ? 1 : (el.escala || 1));
     g.traverse(o => { if (o.userData.alColocar) o.userData.alColocar(); });
+    if (el.tipo === 'cueva') this._sincronizarCuevasTerreno();
   }
   // Pueblos completos: se construyen al acercarse la cámara (a menos de 900 m) y se quitan al alejarse (1200 m);
   // mientras tanto se ve la maqueta. Uno por vuelta, para no congelar la imagen.
@@ -2438,8 +3076,10 @@ export class Escena3D {
     g.traverse(o => { if (o.userData.alQuitar) o.userData.alQuitar(); });
     if (g.userData.aro) { this.gAreas.remove(g.userData.aro); g.userData.aro.geometry.dispose(); }
     this.mezcladores = this.mezcladores.filter(m => { let dentroG = false; m.raiz.traverseAncestors(a => { if (a === g) dentroG = true; }); return !dentroG; });
-    g.traverse(o => { if (o.geometry && !Object.values(GEO_ARBOL).includes(o.geometry) && !GEO_ROCA.includes(o.geometry)) o.geometry.dispose(); });
+    g.traverse(o => { if (o.geometry && !(o.geometry.userData && o.geometry.userData.compartida) && !Object.values(GEO_ARBOL).includes(o.geometry) && !GEO_ROCA.includes(o.geometry)) o.geometry.dispose(); });
     this.objetos.delete(id);
+    this._lucesDinamicasSucias = true;
+    this._sincronizarCuevasTerreno();
   }
   _aro(x, z, r, color) {
     const n = Math.max(48, Math.min(256, Math.round(r))), pts = [];
@@ -2498,13 +3138,14 @@ export class Escena3D {
     this.reloj += dt;
     if (camara) {
       this._ultimaCamara = camara;
+      this._actualizarOclusionCueva(camara, dt);
       this.vegetacion.actualizar(camara, dt);
       this.pradera.actualizar(camara, dt);
       this._pueblosCerca(camara, dt);
       if (this.adaptativo) this._detalleCerca(camara);
       // Actualiza las cascadas CSM para mantener máxima nitidez alrededor de la cámara
       this._tCsm = (this._tCsm || 0) + dt;
-      if (this.csm && this.csm.activo && this._tCsm > 0.12) {
+      if (this.csm && (this.csm.activo || this.csm._activo) && this._tCsm > 0.12) {
         this._tCsm = 0;
         this._colocarSol(camara);
       }
@@ -2524,6 +3165,28 @@ export class Escena3D {
     if (this.cieloDinamico && this.cieloDinamico.malla.visible) this.cieloDinamico.actualizar(this.reloj);
     if (this.cieloFoto && this.cieloFoto.malla.visible) this.cieloFoto.actualizar(this.reloj);
     if (this.clima) this.clima.actualizar(dt, camara);
+    if (this.audio && camara && this.esc && this.esc.elementos) {
+      let proxCascada = 0;
+      let proxHoguera = 0;
+      const cp = camara.position;
+      for (const el of this.esc.elementos) {
+        if (el.tipo === 'cascada') {
+          const p = el.props || {};
+          const by = E.alturaEn(this.esc, el.x, el.z) + (el.y || 0) + (p.alto || 10) * 0.35;
+          const d = Math.hypot(cp.x - el.x, (cp.y - by) * 0.7, cp.z - el.z);
+          const radioSon = Math.max(38, Math.min(85, 32 + (p.alto || 10) * 1.6 + (p.ancho || 5) * 1.4));
+          if (d < radioSon) proxCascada = Math.max(proxCascada, 1 - d / radioSon);
+        } else if (el.tipo === 'hoguera') {
+          const p = el.props || {};
+          const by = E.alturaEn(this.esc, el.x, el.z) + (el.y || 0) + 0.8;
+          const d = Math.hypot(cp.x - el.x, (cp.y - by) * 0.8, cp.z - el.z);
+          const radioSon = Math.max(16, Math.min(34, 15 + (p.tam || 1.15) * 5.5));
+          if (d < radioSon) proxHoguera = Math.max(proxHoguera, 1 - d / radioSon);
+        }
+      }
+      this.audio.actualizarCascada(proxCascada);
+      if (typeof this.audio.actualizarHoguera === 'function') this.audio.actualizarHoguera(proxHoguera);
+    }
     if (this.atmosferaVol && this.atmosferaVol.visible) {
       const tam = this.esc ? this.esc.terreno.tam : 1024;
       actualizarAtmosferaVolumetrica(this.atmosferaVol, {
@@ -2538,6 +3201,7 @@ export class Escena3D {
     for (const m of this.mezcladores) m.update(dt);
     const tj = this.tiempoJuego();
     this.gElementos.traverse(o => { if (o.userData.girar) o.rotation.y += dt * 2; if (o.userData.animar) o.userData.animar(tj, dt); });
+    this.gCaminos.traverse(o => { if (o.userData.animar) o.userData.animar(tj, dt); });
   }
   // Reloj de lo que se anima con el tiempo (plataformas móviles, géiseres): opción tiempo() de la escena (el juego da el
   // suyo, en segundos desde el inicio de la partida) o, si no, los segundos desde que se abrió la escena

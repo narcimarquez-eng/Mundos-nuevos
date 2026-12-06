@@ -82,7 +82,21 @@ export function geoRocaForma(forma, variante) {
     col[i * 3] = c; col[i * 3 + 1] = c * 0.98; col[i * 3 + 2] = c * 0.95;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.count * 2), 2));
+  const norm = g.attributes.normal;
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+    const ax = Math.abs(norm.getX(i)), ay = Math.abs(norm.getY(i)), az = Math.abs(norm.getZ(i));
+    let u, vv;
+    if (ay >= ax && ay >= az) { u = px * 0.55; vv = pz * 0.55; }
+    else if (ax >= az) { u = pz * 0.55; vv = py * 0.55; }
+    else { u = px * 0.55; vv = py * 0.55; }
+    uv[i * 2] = u;
+    uv[i * 2 + 1] = vv;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uv), 2));
+  g.userData.compartida = true;
   return (GEOS[clave] = g);
 }
 

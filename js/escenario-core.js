@@ -267,9 +267,319 @@
   registrarTipo({ id: 'casa', nombre: 'Casa (sólido)', icono: '🏠', grupo: 'basicos', props: { ancho: 6, fondo: 6, alto: 4, tejado: 'plano', altoTejado: 2, pared: 'piedra/t07', cubierta: 'tejados/t01' },
     campos: [NUM('ancho', 'Ancho', 1, 60, 0.1), NUM('fondo', 'Fondo', 1, 60, 0.1), NUM('alto', 'Alto (hasta el alero)', 0.5, 40, 0.1),
       { k: 'tejado', n: 'Tejado', t: 'sel', op: [['plano', 'Azotea plana'], ['dos_aguas', 'A dos aguas']] }, NUM('altoTejado', 'Alto del tejado (dos aguas)', 0.3, 12, 0.1)] });
-  // Cascada: lámina de agua vertical de ancho × alto (de y a y + alto), que cae hacia su +z local, con espuma al pie
-  registrarTipo({ id: 'cascada', nombre: 'Cascada', icono: '💦', grupo: 'naturaleza', props: { ancho: 4, alto: 8, color: '#2c6c7a' },
-    campos: [NUM('ancho', 'Ancho', 0.5, 60, 0.1), NUM('alto', 'Alto', 0.5, 200, 0.1), COLOR('color', 'Color del agua')] });
+  // Cascada: salto parabólico 3D de ancho × alto con rocas aleatorias del color de la montaña, texturas de agua/roca (incl. Poly Haven), poza y bruma
+  registrarTipo({ id: 'cascada', nombre: 'Cascada', icono: '💦', grupo: 'naturaleza',
+    props: {
+      ancho: 5, alto: 10, salto: 2.2, color: '#2c6c7a', estiloAgua: 'cristalina', aguaPolyHaven: '',
+      rocas: true, rocaModo: 'montana', piedra: 'auto', rocaPolyHaven: '',
+      cantidadRocas: 16, tamMinRocas: 0.75, tamMaxRocas: 2.6, distribucionRocas: 'natural', dispersionRocas: 1.0,
+      bruma: 0.85, poza: true, lava: false, semilla: 1
+    },
+    campos: [
+      NUM('ancho', 'Ancho', 0.5, 60, 0.1),
+      NUM('alto', 'Alto', 0.5, 200, 0.1),
+      NUM('salto', 'Salto hacia delante (m)', 0.4, 20, 0.1),
+      { k: 'estiloAgua', n: 'Textura / estilo de agua', t: 'sel', op: [
+        ['cristalina', 'Cristalina (destellos y velos)'],
+        ['espumosa', 'Espumosa (rápidos blancos)'],
+        ['turquesa', 'Turquesa mineral'],
+        ['esmeralda', 'Esmeralda de bosque'],
+        ['oscura', 'Torrente de roca oscura'],
+        ['termal', 'Aguas termales (vapor claro)'],
+        ['hielo', 'Glaciar / deshielo'],
+        ['lava', 'Lava incandescente']
+      ] },
+      COLOR('color', 'Color base del agua'),
+      NUM('bruma', 'Bruma y espuma', 0, 1, 0.05),
+      { k: 'poza', n: 'Poza con espuma al pie', t: 'bool' },
+      { k: 'rocas', n: 'Rocas húmedas en la cascada', t: 'bool' },
+      { k: 'rocaModo', n: 'Material de las rocas', t: 'sel', op: [
+        ['montana', 'Color y piedra de la montaña'],
+        ['piedra', 'Piedra local elegida'],
+        ['polyhaven', 'Poly Haven PBR (cualquiera)']
+      ] },
+      { k: 'piedra', n: 'Textura de piedra local', t: 'sel', op: [['auto', 'La de la montaña']].concat(PIEDRAS) },
+      NUM('cantidadRocas', 'Cantidad de rocas', 0, 40, 1),
+      NUM('tamMinRocas', 'Tamaño mínimo rocas (m)', 0.35, 4.0, 0.05),
+      NUM('tamMaxRocas', 'Tamaño máximo rocas (m)', 0.6, 7.0, 0.05),
+      { k: 'distribucionRocas', n: 'Distribución de rocas', t: 'sel', op: [
+        ['natural', 'Natural (bordes, salientes y poza)'],
+        ['bordes', 'Enmarcando los bordes'],
+        ['escalonada', 'Escalonada en terrazas'],
+        ['caotica', 'Caótica / desprendimiento']
+      ] },
+      NUM('dispersionRocas', 'Dispersión de rocas', 0.4, 2.2, 0.05),
+      NUM('semilla', 'Semilla aleatoria', 1, 99999, 1),
+      { k: 'lava', n: 'Cascada de lava', t: 'bool' }
+    ] });
+  // Cueva transitable multi-bóveda: boca en +z local perforada dentro de una ladera/montaña, 1–6 bóvedas configurables, estilo Moria, columnas, detalles de pared, antorchas reales, gotas y Poly Haven PBR
+  registrarTipo({ id: 'cueva', nombre: 'Cueva transitable', icono: '🕳', grupo: 'naturaleza',
+    props: {
+      ancho: 6.5, alto: 5.0, fondo: 20, numBovedas: 4, bovedas: null, tunel: false,
+      perfilBoveda: 'organica',
+      paredModo: 'polyhaven', piedra: 'auto', paredPolyHaven: 'rock_wall_04',
+      suelo: 'empedrado', sueloPolyHaven: 'floor_tiles_06', escalaTex: 3.2,
+      columnas: 'templo', densidadColumnas: 0.7, columnaPolyHaven: '',
+      detallesPared: 'santuario', detallePolyHaven: '',
+      estalactitas: true, gotas: true, intensidadGotas: 0.55,
+      hierbas: true, densidadHierbas: 0.75,
+      puentesAbismo: true,
+      iluminacion: 'antorchas',
+      luzPuerta: 1.25, alcanceLuzPuerta: 32, hazPuerta: true,
+      intensidadAntorchas: 1.0, alcanceAntorchas: 1.0, densidadAntorchas: 1.0,
+      luzAmbienteCueva: 0.06,
+      semilla: 1
+    },
+    campos: [
+      NUM('numBovedas', 'Número de bóvedas', 1, 6, 1),
+      { k: 'perfilBoveda', n: 'Arquitectura de bóveda', t: 'sel', op: [
+        ['organica', 'Caverna natural orgánica'],
+        ['ojival', 'Bóveda ojival apuntada'],
+        ['moria', 'Salas de Moria (tallada monumental)']
+      ] },
+      NUM('ancho', 'Ancho de la boca (m)', 3, 28, 0.2),
+      NUM('alto', 'Alto de la boca (m)', 2.5, 22, 0.2),
+      { k: 'tunel', n: 'Túnel pasante (salida trasera)', t: 'bool' },
+      { k: 'paredModo', n: 'Material de paredes', t: 'sel', op: [['polyhaven', 'Poly Haven PBR (cualquiera)'], ['piedra', 'Piedra local del bioma']] },
+      { k: 'piedra', n: 'Piedra local', t: 'sel', op: [['auto', 'La del bioma']].concat(PIEDRAS.filter(q => q[0] !== 'mezcla')) },
+      { k: 'suelo', n: 'Suelo interior', t: 'sel', op: [
+        ['empedrado', 'Senda empedrada (camino)'],
+        ['lajas', 'Lajas irregulares de piedra'],
+        ['grava', 'Camino de grava'],
+        ['tierra_piedras', 'Camino de tierra y piedras'],
+        ['rocas_sueltas', 'Rocas y gravilla'],
+        ['losas_enanas', 'Losas desgastadas (Moria)'],
+        ['adoquin', 'Adoquín (camino)'],
+        ['baldosas', 'Baldosas agrietadas'],
+        ['natural', 'Roca natural'],
+        ['tierra', 'Tierra húmeda y cascotes'],
+        ['marmol', 'Mármol de santuario'],
+        ['agua', 'Agua somera / gruta'],
+        ['abismo_viaducto', 'Abismo con viaducto de piedra'],
+        ['abismo_colgante', 'Abismo con puente colgante'],
+        ['abismo_hierro', 'Abismo con pasarela de hierro'],
+        ['polyhaven', 'Poly Haven PBR (cualquiera)']
+      ] },
+      { k: 'columnas', n: 'Columnas interiores', t: 'sel', op: [
+        ['ninguna', 'Sin columnas'],
+        ['pilares_roca', 'Pilares naturales de roca'],
+        ['templo', 'Columnas talladas de templo'],
+        ['moria', 'Pilares monumentales de Moria'],
+        ['ruinas', 'Columnas en ruinas (algunas rotas)'],
+        ['mixto', 'Mixto (templo en losas, roca en natural)']
+      ] },
+      NUM('densidadColumnas', 'Densidad de columnas', 0.2, 1.0, 0.1),
+      { k: 'detallesPared', n: 'Detalles en paredes', t: 'sel', op: [
+        ['ninguno', 'Sin detalles extra'],
+        ['arcos_costilla', 'Arcos fajones y pilastras'],
+        ['hornacinas', 'Hornacinas, cornisas y relieves'],
+        ['raices_cristales', 'Estratos, raíces y vetas de cristal'],
+        ['santuario', 'Santuario completo (arcos + hornacinas + braseros)'],
+        ['moria', 'Moria (nervaduras ojivales + frisos enanos + braseros)']
+      ] },
+      NUM('escalaTex', 'Escala textura (m)', 1, 12, 0.2),
+      { k: 'estalactitas', n: 'Estalactitas y estalagmitas', t: 'bool' },
+      { k: 'gotas', n: 'Gotas de agua cayendo del techo', t: 'bool' },
+      NUM('intensidadGotas', 'Cantidad de gotas', 0.1, 1.5, 0.05),
+      { k: 'hierbas', n: 'Hierbas, helechos y musgo en cueva', t: 'bool' },
+      NUM('densidadHierbas', 'Densidad de flora interior', 0.1, 1.6, 0.05),
+      { k: 'puentesAbismo', n: 'Puentes con abismo aleatorios', t: 'bool' },
+      { k: 'iluminacion', n: 'Iluminación interior', t: 'sel', op: [
+        ['antorchas', 'Antorchas reales + luz desde la puerta'],
+        ['braseros_moria', 'Braseros de Moria + luz desde la puerta'],
+        ['puerta', 'Solo luz desde la puerta'],
+        ['cristales', 'Cristales luminosos + luz desde la puerta'],
+        ['natural', 'Penumbra natural'],
+        ['oscura', 'Cueva oscura (sin fuentes)']
+      ] },
+      NUM('luzPuerta', 'Luz desde la puerta', 0, 2.5, 0.05),
+      NUM('alcanceLuzPuerta', 'Alcance luz de puerta (m)', 6, 85, 1),
+      { k: 'hazPuerta', n: 'Haz de luz entrando por la puerta', t: 'bool' },
+      NUM('intensidadAntorchas', 'Intensidad antorchas / braseros', 0, 2.5, 0.05),
+      NUM('alcanceAntorchas', 'Alcance de antorchas', 0.4, 2.2, 0.05),
+      NUM('densidadAntorchas', 'Cantidad de antorchas', 0.25, 2.0, 0.05),
+      NUM('luzAmbienteCueva', 'Relleno ambiental interior', 0, 1.5, 0.05),
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Antorcha / Brasero real con llama volumétrica animada, brasas, chispas y luz parpadeante
+  registrarTipo({ id: 'antorcha', nombre: 'Antorcha / Brasero real', icono: '🔥', grupo: 'juego',
+    props: { estilo: 'pie', colorLlama: '#ff8a24', tam: 1.0, intensidad: 6.5, alcance: 26, chispas: true },
+    campos: [
+      { k: 'estilo', n: 'Tipo de soporte', t: 'sel', op: [
+        ['pie', 'Antorcha de pie en hierro forjado'],
+        ['pared', 'Antorcha de muro con soporte'],
+        ['brasero', 'Brasero enano de hierro (Moria)'],
+        ['pilar_moria', 'Brasero sobre pedestal tallado']
+      ] },
+      COLOR('colorLlama', 'Color del fuego'),
+      NUM('tam', 'Tamaño', 0.4, 3.0, 0.05),
+      NUM('intensidad', 'Intensidad de luz', 0, 30, 0.5),
+      NUM('alcance', 'Alcance de luz (m)', 4, 80, 1),
+      { k: 'chispas', n: 'Chispas ascendentes', t: 'bool' }
+    ] });
+  // Arco natural de roca: formación 3D esculpida transitable tanto por debajo como por encima
+  registrarTipo({ id: 'arco_roca', nombre: 'Arco natural de roca', icono: '🪨', grupo: 'naturaleza',
+    props: { vano: 16, alto: 10, grosor: 4.5, espesor: 2.6, piedra: 'auto', polyHaven: '', musgo: true, semilla: 1 },
+    campos: [NUM('vano', 'Luz del arco (m)', 6, 60, 0.5), NUM('alto', 'Altura libre bajo el arco (m)', 3, 40, 0.2),
+      NUM('grosor', 'Ancho del puente (m)', 1.8, 18, 0.2), NUM('espesor', 'Espesor en la clave (m)', 1, 10, 0.1),
+      { k: 'piedra', n: 'Piedra', t: 'sel', op: [['auto', 'La del bioma']].concat(PIEDRAS.filter(q => q[0] !== 'mezcla')) },
+      { k: 'musgo', n: 'Hierba / musgo en lo alto', t: 'bool' }, NUM('semilla', 'Semilla', 1, 99999, 1)] });
+  // Puerta monumental interactiva (Puertas de Durin, portón enano, verja levadiza de fortaleza o portón de roble)
+  registrarTipo({ id: 'puerta_monumental', nombre: 'Puerta monumental', icono: '🚪', grupo: 'basicos',
+    props: {
+      estilo: 'durin', ancho: 6.5, alto: 7.8, grosor: 2.2,
+      piedra: 'auto', marcoPolyHaven: '', hojaPolyHaven: '',
+      modoApertura: 'manual', abierta: false, velocidad: 0.9,
+      runasBrillo: 1.35, antorchas: true, sonido: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Estilo arquitectónico', t: 'sel', op: [
+        ['durin', 'Puertas de Durin (runas de mithril)'],
+        ['enana', 'Portón enano de piedra y bronce'],
+        ['fortaleza', 'Verja levadiza de fortaleza'],
+        ['madera', 'Portón de roble y hierro']
+      ] },
+      NUM('ancho', 'Ancho del vano (m)', 2.4, 24, 0.2),
+      NUM('alto', 'Alto del vano (m)', 2.6, 26, 0.2),
+      NUM('grosor', 'Grosor del muro (m)', 0.8, 8.0, 0.1),
+      { k: 'modoApertura', n: 'Modo de apertura', t: 'sel', op: [
+        ['manual', 'Manual (tecla E / botón al acercarse)'],
+        ['automatica', 'Automática por proximidad'],
+        ['cerrada', 'Sellada (permanece fija)']
+      ] },
+      { k: 'abierta', n: 'Empezar abierta', t: 'bool' },
+      NUM('velocidad', 'Velocidad de apertura', 0.25, 2.8, 0.05),
+      NUM('runasBrillo', 'Brillo de runas (Durin)', 0, 2.8, 0.05),
+      { k: 'piedra', n: 'Piedra del marco', t: 'sel', op: [['auto', 'La del bioma']].concat(PIEDRAS.filter(q => q[0] !== 'mezcla')) },
+      { k: 'antorchas', n: 'Braseros / antorchas laterales', t: 'bool' },
+      { k: 'sonido', n: 'Sonido de apertura', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Puente colgante y viaducto arqueado 3D transitable (cuerda y tablones, viaducto enano de piedra o pasarela de hierro)
+  registrarTipo({ id: 'puente_colgante', nombre: 'Puente colgante', icono: '🌉', grupo: 'puentes',
+    props: {
+      estilo: 'cuerda', ancho: 3.4, largo: 22, flecha: 1.8,
+      maderaPolyHaven: 'dark_wood', piedraPolyHaven: '',
+      antorchas: true, balanceo: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Estilo de puente', t: 'sel', op: [
+        ['cuerda', 'Puente colgante de cuerda y tablones'],
+        ['piedra_enana', 'Viaducto arqueado enano (piedra)'],
+        ['hierro', 'Pasarela colgante de hierro']
+      ] },
+      NUM('largo', 'Largo del vano (m)', 6, 120, 0.5),
+      NUM('ancho', 'Ancho del tablero (m)', 1.8, 12, 0.2),
+      NUM('flecha', 'Curvatura / flecha (m)', 0.2, 6.5, 0.1),
+      { k: 'antorchas', n: 'Antorchas / braseros en entradas', t: 'bool' },
+      { k: 'balanceo', n: 'Balanceo suave con el viento', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Hoguera viva de campamento, brasero de piedra o gran pira (llamas, chispas, humo, caldero, asientos y crepitar)
+  registrarTipo({ id: 'hoguera', nombre: 'Hoguera / Campamento', icono: '🔥', grupo: 'juego',
+    props: {
+      estilo: 'campamento', tam: 1.15, colorLlama: '#ff7a1c',
+      intensidad: 11, alcance: 28, caldero: true, asientos: true, humo: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Estilo de hoguera', t: 'sel', op: [
+        ['campamento', 'Hoguera de campamento (piedras y leña)'],
+        ['brasero_piedra', 'Brasero circular de piedra tallada'],
+        ['gran_pira', 'Gran pira de señales']
+      ] },
+      NUM('tam', 'Tamaño', 0.5, 3.2, 0.05),
+      COLOR('colorLlama', 'Color de la llama'),
+      NUM('intensidad', 'Intensidad de luz', 0, 35, 0.5),
+      NUM('alcance', 'Alcance de luz (m)', 6, 80, 1),
+      { k: 'caldero', n: 'Trípode y caldero (campamento)', t: 'bool' },
+      { k: 'asientos', n: 'Troncos de asiento alrededor', t: 'bool' },
+      { k: 'humo', n: 'Columna de humo', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Veta de cristales luminosos facetados con núcleo resplandeciente y luz mineral
+  registrarTipo({ id: 'cristal_magico', nombre: 'Cristales luminosos', icono: '💎', grupo: 'naturaleza',
+    props: {
+      color: 'mithril', tam: 1.6, cantidad: 9, brillo: 1.5, luz: true, alcance: 22, semilla: 1
+    },
+    campos: [
+      { k: 'color', n: 'Mineral / color', t: 'sel', op: [
+        ['mithril', 'Mithril azul glaciar'],
+        ['amatista', 'Amatista violeta arcana'],
+        ['esmeralda', 'Esmeralda de bosque'],
+        ['ambar', 'Ámbar solar dorado'],
+        ['rubi', 'Rubí volcánico carmesí']
+      ] },
+      NUM('tam', 'Tamaño', 0.4, 5.0, 0.1),
+      NUM('cantidad', 'Número de prismas', 4, 16, 1),
+      NUM('brillo', 'Intensidad luminosa', 0.2, 3.5, 0.1),
+      { k: 'luz', n: 'Emitir luz ambiental puntual', t: 'bool' },
+      NUM('alcance', 'Alcance de luz (m)', 6, 70, 1),
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Volcanes, fumarolas hidrotermales y grietas de lava con magma pulsante, humo y cenizas flotantes
+  registrarTipo({ id: 'fumarola_lava', nombre: 'Fumarola / Grieta de lava', icono: '🌋', grupo: 'naturaleza',
+    props: {
+      estilo: 'grieta_lava', largo: 12, ancho: 2.8, intensidad: 1.35, humo: true, cenizas: true, luz: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Tipo volcánico', t: 'sel', op: [
+        ['grieta_lava', 'Grieta de lava humeante'],
+        ['fumarola', 'Fumarola / chimenea de vapor y azufre'],
+        ['crater_lava', 'Cráter volcánico burbujeante']
+      ] },
+      NUM('largo', 'Largo / diámetro (m)', 4, 34, 0.5),
+      NUM('ancho', 'Ancho / abertura (m)', 1.2, 12, 0.2),
+      NUM('intensidad', 'Brillo e intensidad térmica', 0.3, 2.8, 0.1),
+      { k: 'humo', n: 'Columna de humo / vapor', t: 'bool' },
+      { k: 'cenizas', n: 'Cenizas y brasas flotantes', t: 'bool' },
+      { k: 'luz', n: 'Resplandor naranja puntual', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Ruinas semiderruidas PBR (arcos rotos, torres vigía, murallas y santuarios con musgo e hiedra)
+  registrarTipo({ id: 'ruina', nombre: 'Ruinas antiguas', icono: '🏛', grupo: 'basicos',
+    props: {
+      estilo: 'arco_roto', ancho: 11, alto: 8.5, piedraPolyHaven: 'medieval_blocks_05',
+      musgo: 0.9, hiedra: true, escombros: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Tipo de ruina', t: 'sel', op: [
+        ['arco_roto', 'Arco monumental semiderruido'],
+        ['torre_vigia', 'Torre vigía en ruinas (visitable)'],
+        ['muralla', 'Muralla con brecha y contrafuertes'],
+        ['templo_ruinas', 'Columnata y altar en ruinas']
+      ] },
+      NUM('ancho', 'Ancho / envergadura (m)', 5, 28, 0.5),
+      NUM('alto', 'Altura (m)', 3.5, 20, 0.5),
+      { k: 'piedraPolyHaven', n: 'Mampostería PBR (Poly Haven)', t: 'sel', op: [
+        ['medieval_blocks_05', 'Sillería medieval (medieval_blocks_05)'],
+        ['stone_wall', 'Muro de piedra tallada (stone_wall)'],
+        ['rock_wall_04', 'Muro rocoso rústico (rock_wall_04)'],
+        ['rustic_stone_wall_02', 'Piedra rústica musgosa (rustic_stone_wall_02)'],
+        ['castle_brick_02_red', 'Ladrillo de fortaleza (castle_brick_02_red)']
+      ] },
+      NUM('musgo', 'Cobertura de musgo', 0, 1.5, 0.1),
+      { k: 'hiedra', n: 'Enredaderas e hiedra colgante', t: 'bool' },
+      { k: 'escombros', n: 'Sillares caídos y escombros', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Fauna ambiental ligera (bandadas de pájaros, murciélagos de cueva, luciérnagas y bancos de peces)
+  registrarTipo({ id: 'fauna', nombre: 'Fauna ambiental', icono: '🦅', grupo: 'naturaleza',
+    props: {
+      especie: 'pajaros', cantidad: 14, radio: 26, altura: 18, velocidad: 1.0, semilla: 1
+    },
+    campos: [
+      { k: 'especie', n: 'Especie ambiental', t: 'sel', op: [
+        ['pajaros', 'Bandada de pájaros (valles y montañas)'],
+        ['murcielagos', 'Murciélagos de bóveda / cueva'],
+        ['luciernagas', 'Luciérnagas en bosque o gruta'],
+        ['peces', 'Banco de peces bajo el agua']
+      ] },
+      NUM('cantidad', 'Cantidad de ejemplares', 4, 48, 1),
+      NUM('radio', 'Radio de vuelo / nado (m)', 4, 90, 1),
+      NUM('altura', 'Altura sobre el suelo (m)', 0.4, 80, 0.5),
+      NUM('velocidad', 'Velocidad', 0.3, 2.5, 0.1),
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
   // ----- Elementos del juego de plataformas (los lee el juego tal cual; ver docs/FORMATO-ESCENARIO.md) -----
   // Trampolín: sólido elíptico de radio (o ancho × fondo) de la base a la base + alto; al pisarlo lanza hasta impulso m
   registrarTipo({ id: 'trampolin', nombre: 'Trampolín', icono: '🍄', grupo: 'juego', props: { radio: 1.4, alto: 0.6, impulso: 6, forma: 'seta' },
@@ -424,7 +734,8 @@
         bordes: 'cortado' // 'cortado' (se ve el borde) o 'infinito' (suelo que se extiende)
       },
       ambiente: {
-        hora: 13, niebla: 0.35, nubes: 0.4, cielo: 'dinamico',
+        hora: 13, exposicion: 1.0, intensidadSol: 1.0, intensidadAmbiente: 1.0,
+        niebla: 0.35, nubes: 0.4, cielo: 'dinamico',
         clima: 'despejado', climaIntensidad: 0.55, viento: 0.35,
         fotorrealismo: normalizarFotorrealismo(opts.fotorrealismo)
       },
@@ -1143,6 +1454,13 @@
       case 'caja': case 'plataforma': return Math.hypot(p.ancho || 4, p.fondo || 4) / 2 * (el.escala || 1);
       case 'rampa': return Math.hypot(p.ancho || 8, p.largo || 12) / 2 * (el.escala || 1);
       case 'muro': return (p.largo || 20) / 2 * (el.escala || 1);
+      case 'puerta_monumental': return Math.max((p.ancho || 6.5) * 0.85, (p.alto || 7.8) * 0.65) * (el.escala || 1);
+      case 'puente_colgante': return Math.max((p.largo || 22) * 0.55, (p.ancho || 3.4)) * (el.escala || 1);
+      case 'hoguera': return Math.max(2.6, (p.tam || 1.15) * 2.8) * (el.escala || 1);
+      case 'cristal_magico': return Math.max(2.0, (p.tam || 1.6) * 1.8) * (el.escala || 1);
+      case 'fumarola_lava': return Math.max((p.largo || 12) * 0.55, (p.ancho || 2.8) * 1.4) * (el.escala || 1);
+      case 'ruina': return Math.max((p.ancho || 11) * 0.62, (p.alto || 8.5) * 0.45) * (el.escala || 1);
+      case 'fauna': return Math.max(4.0, (p.radio || 26) * 0.45) * (el.escala || 1);
       case 'roca': return (p.tam || 3) * (el.escala || 1);
       case 'meta': case 'checkpoint': return (p.ancho || 12) / 2;
       default: return 3 * (el.escala || 1);
@@ -1482,6 +1800,536 @@
   // ---------------------------------------------------------------------------
   // 8. Plantillas
   // ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // Cuevas multi-bóveda: generador de cámaras, espina continua y excavado/macizo en montaña
+  // ---------------------------------------------------------------------------
+  const NOMBRES_BOVEDA = ['Vestíbulo', 'Gran Bóveda', 'Gruta Interior', 'Cámara Profunda', 'Galería Oculta', 'Santuario'];
+  const NOMBRES_ABISMO = ['Puente del Abismo', 'Garganta Subterránea', 'Paso del Pozo Negro', 'Puente de Khazad-dûm'];
+  const esSueloAbismo = s => s === 'abismo_viaducto' || s === 'abismo_colgante' || s === 'abismo_hierro';
+  function estiloPuenteDeSuelo(s) {
+    if (s === 'abismo_colgante') return 'cuerda';
+    if (s === 'abismo_hierro') return 'hierro';
+    return 'piedra_enana';
+  }
+
+  function generarBovedasCueva(numBovedas, semilla, baseAncho, baseAlto, opts) {
+    const o = opts || {};
+    const n = clamp(Math.round(numBovedas || 4), 1, 6);
+    const rng = crearAzar((semilla || 1) * 7919 + n * 131);
+    const w0 = clamp(baseAncho || 6.5, 3, 28);
+    const h0 = clamp(baseAlto || 5.0, 2.5, 22);
+    const lista = [];
+    let signo = rng.next() < 0.5 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      let ancho, alto, largo, giro;
+      if (i === 0) {
+        ancho = +(clamp(w0 * rng.range(1.08, 1.32), 4, 28)).toFixed(1);
+        alto = +(clamp(h0 * rng.range(1.04, 1.24), 3, 22)).toFixed(1);
+        largo = +(rng.range(9.5, 13.5)).toFixed(1);
+        giro = 0;
+      } else if (i === n - 1 && n >= 3) {
+        ancho = +(clamp(w0 * rng.range(1.55, 2.25), 6, 36)).toFixed(1);
+        alto = +(clamp(h0 * rng.range(1.45, 2.05), 4.5, 28)).toFixed(1);
+        largo = +(rng.range(13, 19.5)).toFixed(1);
+        giro = Math.round(signo * rng.range(14, 34));
+      } else {
+        ancho = +(clamp(w0 * rng.range(1.3, 2.05), 5, 34)).toFixed(1);
+        alto = +(clamp(h0 * rng.range(1.22, 1.85), 3.8, 26)).toFixed(1);
+        largo = +(rng.range(11, 18)).toFixed(1);
+        giro = Math.round(signo * rng.range(16, 38));
+      }
+      signo = -signo;
+      lista.push({
+        nombre: NOMBRES_BOVEDA[i] || ('Bóveda ' + (i + 1)),
+        ancho, alto, largo, giro,
+        suelo: 'heredar'
+      });
+    }
+    // Generación aleatoria de bóveda con abismo subterráneo y puente/viaducto (en cuevas de 3+ bóvedas)
+    if (o.puentesAbismo !== false && n >= 3 && (o.forzarAbismo || rng.next() < 0.78)) {
+      const idxAb = n === 3 ? 1 : rng.int(1, n - 2);
+      const bAb = lista[idxAb];
+      bAb.ancho = +(clamp(Math.max(bAb.ancho, Math.max(12.5, w0 * 1.85)), 11.5, 36)).toFixed(1);
+      bAb.alto = +(clamp(Math.max(bAb.alto, Math.max(9.5, h0 * 1.6)), 8.5, 28)).toFixed(1);
+      bAb.largo = +(clamp(Math.max(bAb.largo, rng.range(17.5, 25.0)), 16.5, 34)).toFixed(1);
+      bAb.giro = clamp(bAb.giro, -10, 10);
+      const esGrande = w0 >= 9 || o.perfilBoveda === 'moria';
+      bAb.suelo = rng.pick(esGrande
+        ? ['abismo_viaducto', 'abismo_viaducto', 'abismo_colgante', 'abismo_hierro']
+        : ['abismo_colgante', 'abismo_viaducto', 'abismo_colgante', 'abismo_hierro']);
+      bAb.nombre = rng.pick(NOMBRES_ABISMO);
+    }
+    return lista;
+  }
+
+  function aplicarEstiloMoriaCueva(el) {
+    if (!el || !el.props) return el;
+    const p = el.props;
+    p.ancho = Math.max(10.5, p.ancho || 11.5);
+    p.alto = Math.max(9.5, p.alto || 10.5);
+    p.perfilBoveda = 'moria';
+    p.paredModo = 'polyhaven';
+    p.paredPolyHaven = 'stone_wall';
+    p.suelo = 'empedrado';
+    p.columnas = 'moria';
+    p.densidadColumnas = 0.85;
+    p.columnaPolyHaven = 'rock_wall_04';
+    p.detallesPared = 'moria';
+    p.detallePolyHaven = 'stone_wall';
+    p.iluminacion = 'braseros_moria';
+    p.luzPuerta = 1.45;
+    p.alcanceLuzPuerta = 38;
+    p.hazPuerta = true;
+    p.intensidadAntorchas = 1.1;
+    p.alcanceAntorchas = 1.15;
+    p.densidadAntorchas = 1.0;
+    p.luzAmbienteCueva = 0.06;
+    p.estalactitas = true;
+    p.gotas = true;
+    p.intensidadGotas = 0.72;
+    p.hierbas = true;
+    p.densidadHierbas = 0.78;
+    p.puentesAbismo = true;
+    p.escalaTex = 3.6;
+    p.numBovedas = 4;
+    p.bovedas = [
+      { nombre: 'Umbral de Durin', ancho: 12.5, alto: 11.0, largo: 16.0, giro: 0, suelo: 'empedrado' },
+      { nombre: 'Gran Sala de las Columnas', ancho: 25.0, alto: 19.5, largo: 30.0, giro: 6, suelo: 'lajas' },
+      { nombre: 'Puente de Khazad-dûm', ancho: 22.0, alto: 18.0, largo: 24.0, giro: -6, suelo: 'abismo_viaducto' },
+      { nombre: 'Cámara de Khazad', ancho: 22.0, alto: 17.5, largo: 24.0, giro: 10, suelo: 'losas_enanas' }
+    ];
+    return el;
+  }
+
+  function obtenerBovedasCueva(el) {
+    const p = (el && el.props) || {};
+    if (Array.isArray(p.bovedas) && p.bovedas.length) {
+      return p.bovedas.slice(0, 6).map((b, i) => ({
+        nombre: b.nombre || NOMBRES_BOVEDA[i] || ('Bóveda ' + (i + 1)),
+        ancho: clamp(Number(b.ancho) || p.ancho || 6.5, 3, 44),
+        alto: clamp(Number(b.alto) || p.alto || 5.0, 2.5, 34),
+        largo: clamp(Number(b.largo) || 12, 5, 54),
+        giro: clamp(Number(b.giro) || 0, -60, 60),
+        suelo: b.suelo || 'heredar'
+      }));
+    }
+    if (p.numBovedas != null && p.numBovedas >= 1) {
+      return generarBovedasCueva(p.numBovedas, p.semilla || 1, p.ancho || 6.5, p.alto || 5.0, {
+        puentesAbismo: p.puentesAbismo !== false,
+        perfilBoveda: p.perfilBoveda
+      });
+    }
+    // Compatibilidad con cuevas antiguas de una sola cámara
+    return [{
+      nombre: 'Bóveda principal',
+      ancho: clamp(p.ancho || 6, 3, 44),
+      alto: clamp(p.alto || 4.8, 2.5, 34),
+      largo: clamp(p.fondo || 18, 6, 70),
+      giro: 0,
+      suelo: 'heredar'
+    }];
+  }
+
+  // Calcula la espina continua 2D en espacio local de la cueva (boca en z=+0.55 mirando a +Z, interior hacia -Z)
+  function calcularEspinaCueva(el, opts) {
+    const p = (el && el.props) || {};
+    const s = (opts && opts.conEscala) ? (el.escala || 1) : 1;
+    const wBoca = clamp(p.ancho || 6.5, 3, 28) * s * 0.5;
+    const hBoca = clamp(p.alto || 5.0, 2.5, 22) * s;
+    const tunel = !!p.tunel;
+    const esMoria = p.perfilBoveda === 'moria';
+    const sueloBase = p.suelo || (p.bovedas || p.numBovedas ? 'baldosas' : 'natural');
+    const bovedas = obtenerBovedasCueva(el).map(b => ({
+      nombre: b.nombre,
+      halfW: b.ancho * s * 0.5,
+      alto: b.alto * s,
+      largo: b.largo * s,
+      giroRad: (b.giro || 0) * Math.PI / 180,
+      suelo: b.suelo && b.suelo !== 'heredar' ? b.suelo : sueloBase
+    }));
+
+    const muestras = [];
+    const camaras = [];
+    let x = 0, z = 0.55 * s, theta = 0, dist = 0;
+
+    const pushMuestra = (hw, al, camIdx, esCuello, suelo) => {
+      const tx = Math.sin(theta), tz = -Math.cos(theta);
+      const nx = -tz, nz = tx; // normal a la derecha del avance (+X cuando theta=0)
+      muestras.push({ x, z, tx, tz, nx, nz, halfW: hw, alto: al, dist, camIdx, esCuello, suelo });
+    };
+
+    const avanzarTramo = (len, dTheta, pasos, fnDim, camIdx, esCuello, suelo) => {
+      const nP = Math.max(2, pasos);
+      const ds = len / nP;
+      const th0 = theta;
+      for (let k = 1; k <= nP; k++) {
+        const t = k / nP;
+        const st = t * t * (3 - 2 * t);
+        theta = th0 + dTheta * st;
+        const tx = Math.sin(theta), tz = -Math.cos(theta);
+        x += tx * ds;
+        z += tz * ds;
+        dist += ds;
+        const dim = fnDim(t);
+        pushMuestra(dim.hw, dim.al, camIdx, esCuello, suelo);
+      }
+    };
+
+    // Punto inicial en el umbral de la boca
+    pushMuestra(wBoca, hBoca, 0, true, bovedas[0].suelo);
+
+    // Cuello de entrada desde z=+0.55 hacia el interior de la montaña
+    const lenEntrada = 2.6 * s;
+    avanzarTramo(lenEntrada, 0, 3, t => ({
+      hw: lerp(wBoca, bovedas[0].halfW * 0.78, t * t * (3 - 2 * t)),
+      al: lerp(hBoca, bovedas[0].alto * 0.84, t * t * (3 - 2 * t))
+    }), 0, true, bovedas[0].suelo);
+
+    for (let ci = 0; ci < bovedas.length; ci++) {
+      const b = bovedas[ci];
+      // Si no es la primera cámara, añade un paso abovedado natural (o portal monumental en Moria)
+      if (ci > 0) {
+        const prev = bovedas[ci - 1];
+        const wCuello = Math.max(esMoria ? 3.8 * s : 2.1 * s, Math.min(prev.halfW, b.halfW) * (esMoria ? 0.66 : 0.56));
+        const hCuello = Math.max(esMoria ? 4.4 * s : 2.6 * s, Math.min(prev.alto, b.alto) * (esMoria ? 0.78 : 0.70));
+        const lenCuello = clamp((prev.halfW + b.halfW) * (esMoria ? 0.34 : 0.42), 3.0 * s, 6.8 * s);
+        const nC = Math.max(4, Math.round(lenCuello / (1.05 * s)));
+        avanzarTramo(lenCuello, b.giroRad, nC, t => {
+          const pinch = Math.sin(t * Math.PI);
+          const hwBase = lerp(prev.halfW * (esMoria ? 0.84 : 0.72), b.halfW * (esMoria ? 0.84 : 0.74), t);
+          const alBase = lerp(prev.alto * (esMoria ? 0.88 : 0.78), b.alto * (esMoria ? 0.88 : 0.80), t);
+          return {
+            hw: lerp(hwBase, wCuello, pinch * (esMoria ? 0.65 : 0.85)),
+            al: lerp(alBase, hCuello, pinch * (esMoria ? 0.55 : 0.75))
+          };
+        }, ci, true, t => t < 0.5 ? prev.suelo : b.suelo);
+        // Asegurar suelo de cadena simple en las últimas muestras
+        for (let k = muestras.length - nC; k < muestras.length; k++) {
+          if (typeof muestras[k].suelo === 'function') muestras[k].suelo = (k - (muestras.length - nC) < nC * 0.5) ? prev.suelo : b.suelo;
+        }
+      }
+
+      const dInicio = dist;
+      const idxIni = muestras.length;
+      const pasosCam = Math.max(6, Math.round(b.largo / (esMoria ? 1.35 * s : 1.05 * s)));
+      const giroInterno = ci === 0 ? b.giroRad * 0.5 : (b.giroRad * (esMoria ? 0.08 : 0.18));
+      avanzarTramo(b.largo, giroInterno, pasosCam, t => {
+        // Perfil de cámara: en Moria las salas son más arquitectónicas y anchas de principio a fin
+        const campana = Math.pow(Math.sin(t * Math.PI), esMoria ? 0.36 : 0.78);
+        const factorFin = (ci === bovedas.length - 1 && !tunel && t > 0.82) ? (1 - Math.pow((t - 0.82) / 0.18, 2) * (esMoria ? 0.12 : 0.24)) : 1;
+        return {
+          hw: b.halfW * (esMoria ? (0.86 + 0.14 * campana) : (0.72 + 0.30 * campana)) * factorFin,
+          al: b.alto * (esMoria ? (0.90 + 0.10 * campana) : (0.78 + 0.24 * campana)) * (0.94 + 0.06 * factorFin)
+        };
+      }, ci, false, b.suelo);
+      const idxMid = Math.min(muestras.length - 1, idxIni + Math.floor(pasosCam * 0.5));
+      const mid = muestras[idxMid];
+      camaras.push({
+        idx: ci,
+        nombre: b.nombre,
+        cx: mid.x,
+        cz: mid.z,
+        halfW: b.halfW,
+        alto: b.alto,
+        largo: b.largo,
+        theta: Math.atan2(mid.tx, -mid.tz),
+        distInicio: dInicio,
+        distFin: dist,
+        suelo: b.suelo
+      });
+    }
+
+    if (tunel) {
+      const ult = bovedas[bovedas.length - 1];
+      avanzarTramo(3.0 * s, 0, 3, t => ({
+        hw: lerp(ult.halfW * 0.74, wBoca, t * t * (3 - 2 * t)),
+        al: lerp(ult.alto * 0.80, hBoca, t * t * (3 - 2 * t))
+      }), bovedas.length - 1, true, ult.suelo);
+    }
+
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const m of muestras) {
+      if (m.x - m.halfW < minX) minX = m.x - m.halfW;
+      if (m.x + m.halfW > maxX) maxX = m.x + m.halfW;
+      if (m.z - m.halfW < minZ) minZ = m.z - m.halfW;
+      if (m.z + m.halfW > maxZ) maxZ = m.z + m.halfW;
+    }
+
+    return {
+      muestras,
+      camaras,
+      longitudTotal: dist,
+      bocaSalida: muestras[muestras.length - 1],
+      bounds: { minX, maxX, minZ, maxZ }
+    };
+  }
+
+  // Posiciones deterministas de las columnas interiores de una cueva (compartidas entre geometría 3D y colisionadores MundoSDK)
+  function calcularColumnasCueva(el, esp) {
+    const p = (el && el.props) || {};
+    const modo = p.columnas || 'ninguna';
+    if (modo === 'ninguna' || !esp || !esp.muestras || !esp.camaras) return [];
+    const dens = clamp(p.densidadColumnas == null ? 0.7 : p.densidadColumnas, 0.15, 1.0);
+    const rng = crearAzar(((p.semilla || 1) * 193 + 53) | 0);
+    const ms = esp.muestras;
+    const cols = [];
+
+    const muestraEnDist = (d) => {
+      for (let i = 0; i < ms.length - 1; i++) {
+        if (ms[i + 1].dist >= d) {
+          const a = ms[i], b = ms[i + 1];
+          const t = clamp((d - a.dist) / Math.max(1e-4, b.dist - a.dist), 0, 1);
+          return {
+            x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t),
+            nx: lerp(a.nx, b.nx, t), nz: lerp(a.nz, b.nz, t),
+            tx: lerp(a.tx, b.tx, t), tz: lerp(a.tz, b.tz, t),
+            halfW: lerp(a.halfW, b.halfW, t), alto: lerp(a.alto, b.alto, t),
+            suelo: t < 0.5 ? a.suelo : b.suelo
+          };
+        }
+      }
+      return ms[ms.length - 1];
+    };
+
+    for (let ci = 0; ci < esp.camaras.length; ci++) {
+      const cam = esp.camaras[ci];
+      if (esSueloAbismo(cam.suelo)) continue;
+      if (cam.halfW < 4.1 || cam.largo < 7.0) continue;
+      const esMoriaCol = modo === 'moria';
+      const pasoCol = esMoriaCol ? clamp(cam.halfW * 0.48, 4.6, 7.0) : 4.2;
+      const maxPares = Math.max(1, Math.min(esMoriaCol ? 6 : 4, Math.floor((cam.largo - 3.6) / pasoCol)));
+      const nPares = Math.max(1, Math.round(maxPares * dens));
+      const d0 = cam.distInicio + Math.max(2.6, cam.largo * (esMoriaCol ? 0.14 : 0.20));
+      const d1 = cam.distFin - Math.max(2.6, cam.largo * (esMoriaCol ? 0.14 : 0.20));
+      const esPerfilMoria = p.perfilBoveda === 'moria';
+      const esPerfilOjival = p.perfilBoveda === 'ojival';
+
+      for (let k = 0; k < nPares; k++) {
+        const f = nPares === 1 ? 0.5 : k / (nPares - 1);
+        const m = muestraEnDist(lerp(d0, d1, f));
+        if (!m || m.halfW < 3.8) continue;
+        const nLen = Math.hypot(m.nx, m.nz) || 1;
+        const unx = m.nx / nLen, unz = m.nz / nLen;
+        const rotY = Math.atan2(m.tx, -m.tz);
+
+        // En salas enormes estilo Moria (halfW >= 10.5 m) creamos doble fila monumental: nave central + naves laterales
+        const filasLat = [];
+        if (esMoriaCol && m.halfW >= 10.5) {
+          filasLat.push({ latAbs: Math.max(3.6, m.halfW * 0.36), radioMul: 1.08, interior: true });
+          filasLat.push({ latAbs: Math.min(m.halfW - 1.5, m.halfW * 0.74), radioMul: 0.96, interior: false });
+        } else {
+          const latAbs = Math.max(esMoriaCol ? 2.85 : 2.35, m.halfW * (esMoriaCol ? 0.56 : 0.62));
+          if (latAbs <= m.halfW - 0.85) filasLat.push({ latAbs, radioMul: 1.0, interior: true });
+        }
+
+        let estilo = modo;
+        if (modo === 'mixto') {
+          const sC = m.suelo || cam.suelo || 'natural';
+          estilo = (sC === 'baldosas' || sC === 'losas_enanas' || sC === 'marmol' || sC === 'adoquin' || sC === 'polyhaven') ? 'templo' : 'pilares_roca';
+        }
+
+        for (const fila of filasLat) {
+          const radioBase = esMoriaCol
+            ? clamp(m.halfW * 0.088, 0.55, 1.28) * fila.radioMul
+            : clamp(m.halfW * 0.085, 0.34, 0.68);
+          const uArc = clamp(fila.latAbs / Math.max(1, m.halfW), 0.08, 0.92);
+          let altoTecho;
+          if (esPerfilMoria) {
+            // Muros verticales altos hasta ~66% y bóveda tallada apuntada arriba
+            altoTecho = m.alto * (0.64 + 0.36 * Math.pow(Math.max(0.05, 1 - uArc), 0.72)) + 0.45;
+          } else if (esPerfilOjival) {
+            altoTecho = m.alto * Math.pow(Math.max(0.12, 1 - Math.pow(uArc, 1.55)), 0.74) + 0.38;
+          } else {
+            altoTecho = m.alto * Math.pow(Math.max(0.18, 1 - uArc * uArc), 0.82) + 0.32;
+          }
+
+          for (const lado of [-1, 1]) {
+            const esRota = estilo === 'ruinas' && rng.next() < 0.42;
+            const altoCol = esRota ? altoTecho * (0.38 + rng.next() * 0.28) : altoTecho;
+            cols.push({
+              x: m.x + unx * lado * fila.latAbs,
+              z: m.z + unz * lado * fila.latAbs,
+              alto: altoCol,
+              altoTecho,
+              radio: radioBase * (estilo === 'pilares_roca' ? (0.95 + rng.next() * 0.25) : 1.0),
+              estilo,
+              rota: esRota,
+              rotY,
+              lado,
+              camIdx: ci,
+              filaInterior: fila.interior,
+              indicePar: k
+            });
+          }
+        }
+      }
+    }
+    return cols;
+  }
+
+  // Geometría determinista de los puentes/viaductos que salvan abismos interiores de una cueva (compartida entre 3D y MundoSDK)
+  function calcularPuentesCueva(el, esp) {
+    if (!esp || !esp.muestras || !esp.camaras || esp.muestras.length < 2) return [];
+    const ms = esp.muestras;
+    const muestraEnDist = (d) => {
+      for (let i = 0; i < ms.length - 1; i++) {
+        if (ms[i + 1].dist >= d) {
+          const a = ms[i], b = ms[i + 1];
+          const t = clamp((d - a.dist) / Math.max(1e-4, b.dist - a.dist), 0, 1);
+          return {
+            x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t),
+            nx: lerp(a.nx, b.nx, t), nz: lerp(a.nz, b.nz, t),
+            tx: lerp(a.tx, b.tx, t), tz: lerp(a.tz, b.tz, t),
+            halfW: lerp(a.halfW, b.halfW, t), alto: lerp(a.alto, b.alto, t)
+          };
+        }
+      }
+      return ms[ms.length - 1];
+    };
+    const puentes = [];
+    for (let ci = 0; ci < esp.camaras.length; ci++) {
+      const cam = esp.camaras[ci];
+      if (!esSueloAbismo(cam.suelo)) continue;
+      const margen = Math.min(2.1, cam.largo * 0.13);
+      const dIni = cam.distInicio + margen;
+      const dFin = cam.distFin - margen;
+      if (dFin - dIni < 5.5) continue;
+      const pIni = muestraEnDist(dIni);
+      const pFin = muestraEnDist(dFin);
+      const dx = pFin.x - pIni.x;
+      const dz = pFin.z - pIni.z;
+      const largo = Math.hypot(dx, dz);
+      if (largo < 5.2) continue;
+      const estilo = estiloPuenteDeSuelo(cam.suelo);
+      const ancho = clamp(cam.halfW * 0.42, 2.8, 5.2);
+      const flecha = estilo === 'piedra_enana'
+        ? clamp(largo * 0.055, 0.7, 1.8)
+        : clamp(largo * 0.072, 0.9, 2.4);
+      const profAbismo = clamp(14.0 + largo * 0.22, 15.0, 22.0);
+      puentes.push({
+        camIdx: cam.idx,
+        suelo: cam.suelo,
+        estilo,
+        cx: (pIni.x + pFin.x) * 0.5,
+        cz: (pIni.z + pFin.z) * 0.5,
+        largo,
+        ancho,
+        rotY: Math.atan2(dx, dz),
+        flecha,
+        profAbismo,
+        distInicio: cam.distInicio,
+        distFin: cam.distFin,
+        dIni,
+        dFin,
+        pIni,
+        pFin
+      });
+    }
+    return puentes;
+  }
+
+  // Orienta automáticamente una cueva al picar en una ladera: boca mirando cuesta abajo (+Z) y bóvedas perforando hacia dentro de la montaña (-Z)
+  function orientarCuevaEnLadera(esc, el) {
+    if (!esc || !el) return false;
+    const e1 = 4.5, e2 = 12;
+    const gx1 = (alturaEn(esc, el.x + e1, el.z) - alturaEn(esc, el.x - e1, el.z)) / (2 * e1);
+    const gz1 = (alturaEn(esc, el.x, el.z + e1) - alturaEn(esc, el.x, el.z - e1)) / (2 * e1);
+    const gx2 = (alturaEn(esc, el.x + e2, el.z) - alturaEn(esc, el.x - e2, el.z)) / (2 * e2);
+    const gz2 = (alturaEn(esc, el.x, el.z + e2) - alturaEn(esc, el.x, el.z - e2)) / (2 * e2);
+    const gx = gx1 * 0.55 + gx2 * 0.45;
+    const gz = gz1 * 0.55 + gz2 * 0.45;
+    if (Math.hypot(gx, gz) < 0.08) return false;
+    el.rotY = Math.round(Math.atan2(-gx, -gz) * 180 / Math.PI);
+    return true;
+  }
+
+  // Esculpe un macizo rocoso / montaña orgánica sobre todas las bóvedas de la cueva dejando despejada la boca de entrada (y la salida si es túnel)
+  function envolverCuevaConMontana(esc, el, opts) {
+    if (!esc || !el) return null;
+    opts = opts || {};
+    const esp = calcularEspinaCueva(el, { conEscala: true });
+    const baseY = alturaEn(esc, el.x, el.z) + (el.y || 0);
+    const ang = (el.rotY || 0) * Math.PI / 180;
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    const aMundo = (lx, lz) => ({ x: el.x + lx * cos + lz * sin, z: el.z - lx * sin + lz * cos });
+
+    const ptsMundo = esp.muestras.map(m => {
+      const w = aMundo(m.x, m.z);
+      return { x: w.x, z: w.z, hw: m.halfW, alto: m.alto, dist: m.dist };
+    });
+    const boca = aMundo(0, 3.2);
+    const salida = el.props && el.props.tunel ? aMundo(esp.bocaSalida.x - esp.bocaSalida.tx * 2.5, esp.bocaSalida.z - esp.bocaSalida.tz * 2.5) : null;
+
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const p of ptsMundo) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    const margen = opts.margen || 34;
+    const extraCumbre = opts.extraCumbre != null ? opts.extraCumbre : 15;
+    const t = esc.terreno, r = t.res, pasoG = paso(esc), mitad = t.tam / 2;
+    const i0 = clamp(Math.floor((minX - margen + mitad) / pasoG), 0, r - 1);
+    const i1 = clamp(Math.ceil((maxX + margen + mitad) / pasoG), 0, r - 1);
+    const j0 = clamp(Math.floor((minZ - margen + mitad) / pasoG), 0, r - 1);
+    const j1 = clamp(Math.ceil((maxZ + margen + mitad) / pasoG), 0, r - 1);
+    const N = crearRuido((el.props && el.props.semilla || 1) * 31 + 77);
+    const rocaMat = 14; // granito/roca natural para los riscos de la montaña
+
+    for (let j = j0; j <= j1; j++) {
+      const wz = -mitad + j * pasoG;
+      for (let i = i0; i <= i1; i++) {
+        const wx = -mitad + i * pasoG;
+        // Buscar la muestra más cercana de la espina interior (saltando los primeros 1.5 m de boca)
+        let dMin = Infinity, mejor = null;
+        for (let k = 2; k < ptsMundo.length; k++) {
+          const pm = ptsMundo[k];
+          const d = Math.hypot(wx - pm.x, wz - pm.z) - pm.hw * 0.72;
+          if (d < dMin) { dMin = d; mejor = pm; }
+        }
+        if (!mejor) continue;
+        // Respetar un corredor despejado delante de la boca (y salida si es túnel) para que nunca quede tapada
+        const dxB = wx - el.x, dzB = wz - el.z;
+        const lxB = dxB * cos - dzB * sin;
+        const lzB = dxB * sin + dzB * cos;
+        const radioBoca = (el.props.ancho || 6.5) * (el.escala || 1) * 0.68 + 3.6;
+        let mascBoca = 1;
+        if (lzB > -2.4) {
+          const dFrontal = Math.hypot(lxB * 0.72, Math.max(0, lzB - 2.4));
+          mascBoca = clamp((dFrontal - radioBoca * 0.62) / (radioBoca * 1.12), 0, 1);
+          if (lzB > 0.6 && Math.abs(lxB) < radioBoca * 1.45) mascBoca *= clamp(1 - (lzB - 0.6) / 14, 0, 1) * 0.18;
+        }
+        let mascSal = 1;
+        if (salida) {
+          const dSal = Math.hypot(wx - salida.x, wz - salida.z);
+          mascSal = clamp((dSal - radioBoca * 0.65) / (radioBoca * 1.1), 0, 1);
+        }
+        const masc = mascBoca * mascSal;
+        const dNorm = clamp(1 - Math.max(0, dMin) / margen, 0, 1);
+        if (dNorm <= 0.001) continue;
+        const perfil = dNorm * dNorm * (3 - 2 * dNorm);
+        const crag = (N.fbm(wx / 26, wz / 26, 4) * 0.5 + 0.5) * 11 + Math.abs(N.ruido(wx / 10, wz / 10)) * 3.5;
+        const hObjetivo = baseY + mejor.alto + extraCumbre * perfil + crag * perfil;
+        const kIdx = j * r + i;
+        const hAct = t.alturas[kIdx];
+        const hNueva = lerp(hAct, Math.max(hAct, hObjetivo), perfil * masc);
+        if (hNueva > hAct + 0.02) {
+          t.alturas[kIdx] = hNueva;
+          if (perfil * masc > 0.58 && (hNueva - baseY) > mejor.alto * 0.85 && N.ruido(wx / 7, wz / 7) > -0.15) {
+            t.materiales[kIdx] = rocaMat;
+          }
+        } else if (lzB > -0.4 && lzB < 12 && Math.abs(lxB) < radioBoca * 0.95) {
+          // Aplana suavemente el umbral justo delante de la boca para entrar sin escalar la montaña
+          const wU = clamp(1 - Math.hypot(wx - boca.x, wz - boca.z) / (radioBoca * 1.25), 0, 1);
+          if (wU > 0) t.alturas[kIdx] = lerp(hAct, baseY, wU * 0.78);
+        }
+      }
+    }
+    olvidarRango(esc);
+    return { i0, i1, j0, j1 };
+  }
+
   const PLANTILLAS = {};
   function registrarPlantilla(def) { PLANTILLAS[def.id] = def; return def; }
 
@@ -1494,6 +2342,288 @@
     return null;
   }
   function sobreAgua(esc, x, z, margen) { const a = esc.terreno.agua; return !a.activa || alturaEn(esc, x, z) > a.nivel + (margen || 0); }
+
+  registrarPlantilla({ id: 'gruta_santuario', nombre: 'Gruta de las 4 Bóvedas', icono: '🕳',
+    desc: 'Montaña perforada con una gran caverna de 4 bóvedas (baldosas, agua, mármol y paredes Poly Haven), cascada real con poza, arco natural de roca, río con juncos y túnel secundario.',
+    tam: 512, resMin: 257, bioma: 'templado',
+    aplicar(esc, rng) {
+      esc.ambiente.hora = 15.8;
+      esc.ambiente.niebla = 0.22;
+      esc.terreno.agua = { activa: false, nivel: 0, color: null };
+      esc.terreno.hierbaAuto = 0.85;
+      const t = esc.terreno, r = t.res, p = paso(esc), mitad = t.tam / 2;
+      const N = crearRuido(rng.int(1, 99999));
+
+      // 1) Relieve base: valle verde al sur (z > 0), cordillera y acantilados rocosos al norte (z < -10) y anfiteatro lateral
+      for (let j = 0; j < r; j++) {
+        const z = -mitad + j * p;
+        for (let i = 0; i < r; i++) {
+          const x = -mitad + i * p;
+          const ondul = N.fbm(x / 68, z / 68, 4) * 5.2 + N.ruido(x / 22, z / 22) * 1.1;
+          // Valle plano-ondulado alrededor de z = +10..+95
+          let h = 4.0 + ondul * 0.45;
+          // Gran cordillera / macizo norte detrás de la boca de la cueva (z < -8)
+          const norte = clamp((-6 - z) / 26, 0, 1);
+          if (norte > 0) {
+            const cN = norte * norte * (3 - 2 * norte);
+            const picoCentro = Math.exp(-((x - 8) * (x - 8)) / (2 * 64 * 64));
+            const picoEste = Math.exp(-((x - 36) * (x - 36)) / (2 * 40 * 40));
+            const cresta = 24 + picoCentro * 28 + picoEste * 20 + (N.fbm(x / 34, z / 34, 4) * 0.5 + 0.5) * 16;
+            h += cN * cresta;
+          }
+          // Espolón rocoso al oeste para alojar el túnel secundario de los contrabandistas
+          const dEsp = Math.hypot((x + 56) * 0.85, (z - 22) * 1.05);
+          if (dEsp < 46) {
+            const fE = clamp(1 - dEsp / 46, 0, 1);
+            h += fE * fE * (3 - 2 * fE) * (20 + (N.fbm(x / 18, z / 18, 3) * 0.5 + 0.5) * 8);
+          }
+          // Bordes envolventes suaves del valle para dar sensación de paraje natural
+          const dBorde = Math.hypot(x, z - 25) / (mitad * 0.92);
+          if (dBorde > 0.62) {
+            const fb = clamp((dBorde - 0.62) / 0.38, 0, 1);
+            h += fb * fb * (26 + (N.fbm(x / 42, z / 42, 3) * 0.5 + 0.5) * 14);
+          }
+          // Explanada natural limpia frente a la boca de la cueva y bajo el arco de roca
+          const dEx = Math.hypot(x * 0.7, (z - 22) * 0.65);
+          if (dEx < 28) {
+            const wEx = clamp(1 - dEx / 28, 0, 1);
+            h = lerp(h, 4.2 + N.ruido(x / 16, z / 16) * 0.35, wEx * wEx * (3 - 2 * wEx));
+          }
+          t.alturas[j * r + i] = h;
+        }
+      }
+
+      // 2) Gran Cueva Principal perforada en la montaña: 4 bóvedas con columnas, arcos fajones, hornacinas y Poly Haven PBR
+      const cuevaPrincipal = crearElemento(esc, 'cueva', 0, -9, {
+        nombre: 'Santuario de las 4 Bóvedas',
+        ancho: 7.6, alto: 5.8, numBovedas: 4, tunel: false,
+        paredModo: 'polyhaven', piedra: 'granito', paredPolyHaven: 'rock_wall_04',
+        suelo: 'empedrado', sueloPolyHaven: 'floor_tiles_06', escalaTex: 3.0,
+        columnas: 'mixto', densidadColumnas: 0.75, columnaPolyHaven: 'stone_wall',
+        detallesPared: 'santuario', detallePolyHaven: 'stone_wall',
+        estalactitas: true, gotas: true, intensidadGotas: 0.55,
+        iluminacion: 'antorchas', luzPuerta: 1.35, alcanceLuzPuerta: 32, hazPuerta: true,
+        intensidadAntorchas: 1.05, alcanceAntorchas: 1.05, densidadAntorchas: 1.0, luzAmbienteCueva: 0.06,
+        semilla: 42,
+        bovedas: [
+          { nombre: 'Vestíbulo de Entrada', ancho: 7.8, alto: 5.9, largo: 11.5, giro: 0, suelo: 'empedrado' },
+          { nombre: 'Sala de las Columnas', ancho: 14.0, alto: 10.0, largo: 17.0, giro: 22, suelo: 'lajas' },
+          { nombre: 'Gruta del Manantial', ancho: 12.0, alto: 8.6, largo: 15.0, giro: -26, suelo: 'agua' },
+          { nombre: 'Cámara del Santuario', ancho: 15.6, alto: 11.6, largo: 18.0, giro: 18, suelo: 'losas_enanas' }
+        ]
+      });
+      cuevaPrincipal.rotY = 0;
+      envolverCuevaConMontana(esc, cuevaPrincipal, { margen: 38, extraCumbre: 18 });
+
+      // 3) Segunda Cueva (túnel pasante con pilares naturales, cristales, raíces y roca con musgo Poly Haven) en el espolón oeste
+      const cuevaOeste = crearElemento(esc, 'cueva', -40, 20, {
+        nombre: 'Túnel del Musgo',
+        ancho: 5.8, alto: 4.6, numBovedas: 2, tunel: true,
+        paredModo: 'polyhaven', piedra: 'musgo', paredPolyHaven: 'mossy_rock',
+        suelo: 'natural', sueloPolyHaven: 'gravel_ground_01', escalaTex: 2.8,
+        columnas: 'pilares_roca', densidadColumnas: 0.65, columnaPolyHaven: 'mossy_rock',
+        detallesPared: 'raices_cristales', detallePolyHaven: '',
+        estalactitas: true, gotas: true, intensidadGotas: 0.70,
+        iluminacion: 'cristales', luzPuerta: 1.35, alcanceLuzPuerta: 28, hazPuerta: true,
+        intensidadAntorchas: 1.0, alcanceAntorchas: 1.0, luzAmbienteCueva: 0.06,
+        semilla: 17,
+        bovedas: [
+          { nombre: 'Galería de Musgo', ancho: 6.6, alto: 5.0, largo: 12, giro: 10, suelo: 'natural' },
+          { nombre: 'Cámara Cristalina', ancho: 9.8, alto: 6.8, largo: 14, giro: -18, suelo: 'natural' }
+        ]
+      });
+      cuevaOeste.rotY = 65;
+      envolverCuevaConMontana(esc, cuevaOeste, { margen: 24, extraCumbre: 10 });
+
+      // 4) Río cristalino desde la poza de la cascada (este) serpenteando por el valle (crecerán juncos automáticos en sus orillas)
+      const rio = crearCamino(esc, {
+        tipo: 'rio', ancho: 7.5, nombre: 'Río de la Cascada',
+        puntos: [
+          { x: 26, z: -3 }, { x: 28, z: 14 }, { x: 22, z: 32 },
+          { x: 30, z: 54 }, { x: 18, z: 82 }, { x: 24, z: 118 }
+        ]
+      });
+      ajustarTerrenoACamino(esc, rio);
+
+      // Lago/poza amplia al pie de la cascada
+      const lagoPoza = crearElemento(esc, 'lago', 26, -1, { nombre: 'Poza Esmeralda', radio: 13.5, nivel: -0.35, color: '#267882', semilla: 9 });
+      excavarLago(esc, lagoPoza);
+
+      // 5) Cascada real cayendo 23 m por el acantilado oriental con rocas aleatorias del color de la montaña y textura turquesa
+      const casc = crearElemento(esc, 'cascada', 26, -9, {
+        nombre: 'Cascada del Velo', ancho: 7.2, alto: 23, salto: 4.4,
+        color: '#2c7e8c', estiloAgua: 'turquesa', aguaPolyHaven: '',
+        rocas: true, rocaModo: 'montana', piedra: 'auto', rocaPolyHaven: '',
+        cantidadRocas: 22, tamMinRocas: 0.7, tamMaxRocas: 3.1, distribucionRocas: 'natural', dispersionRocas: 1.05,
+        bruma: 0.92, poza: true, lava: false, semilla: 29
+      });
+      casc.rotY = 4;
+
+      // 6) Arco natural de roca monumental cruzando la senda hacia la cueva
+      const arco = crearElemento(esc, 'arco_roca', -2, 24, {
+        nombre: 'Arco del Guardián', vano: 20, alto: 11.2, grosor: 5.2, espesor: 2.8,
+        piedra: 'granito', musgo: true, semilla: 5
+      });
+      arco.rotY = -6;
+
+      // 7) Senda empedrada desde el mirador sur, pasando bajo el Arco Natural hasta la entrada de la Cueva de 4 Bóvedas, y ramal al túnel oeste
+      const senda = crearCamino(esc, {
+        tipo: 'adoquin', ancho: 4.2, nombre: 'Calzada del Santuario',
+        puntos: [
+          { x: -1, z: 62 }, { x: -2, z: 42 }, { x: -2, z: 24 }, { x: -1, z: 8 }, { x: 0, z: -7 }
+        ]
+      });
+      ajustarTerrenoACamino(esc, senda, { margen: 5 });
+
+      const sendaOeste = crearCamino(esc, {
+        tipo: 'tierra', ancho: 3.4, nombre: 'Sendero del Túnel',
+        puntos: [
+          { x: -2, z: 36 }, { x: -18, z: 32 }, { x: -34, z: 24 }
+        ]
+      });
+      ajustarTerrenoACamino(esc, sendaOeste, { margen: 4 });
+
+      // 8) Bosques y rocas enmarcando el anfiteatro del valle (respetando la boca de la cueva, el arco y el río)
+      crearElemento(esc, 'bosque', -46, 62, { nombre: 'Robledal Oeste', radio: 34, densidad: 6.5, especie: 'roble', sotobosque: 'natural' });
+      crearElemento(esc, 'bosque', 58, 36, { nombre: 'Pinar de la Ribera', radio: 38, densidad: 6.0, especie: 'pino_pinonero', sotobosque: 'natural' });
+      crearElemento(esc, 'bosque', -24, 92, { nombre: 'Bosque del Valle', radio: 42, densidad: 5.5, especie: 'mixto', sotobosque: 'natural' });
+      crearElemento(esc, 'bosque', 46, -42, { nombre: 'Cumbres Altas', radio: 36, densidad: 4.5, especie: 'pinsapo', sotobosque: 'natural' });
+      crearElemento(esc, 'rocas', 15, 6, { nombre: 'Riscos de la Cascada', radio: 10, cantidad: 14, tam: 2.2, piedra: 'musgo', forma: 'bloque' });
+      crearElemento(esc, 'rocas', -22, 8, { nombre: 'Peñascos de la Boca', radio: 12, cantidad: 16, tam: 2.4, piedra: 'granito', forma: 'risco' });
+
+      // 9) Antorchas reales flanqueando la boca del Santuario + Ruina antigua + Fauna ambiental + Punto de inicio
+      crearElemento(esc, 'antorcha', -4.8, -5.5, { nombre: 'Brasero Izquierdo', estilo: 'brasero', tam: 1.15, intensidad: 7.5, alcance: 24 });
+      crearElemento(esc, 'antorcha', 4.8, -5.5, { nombre: 'Brasero Derecho', estilo: 'brasero', tam: 1.15, intensidad: 7.5, alcance: 24 });
+      crearElemento(esc, 'ruina', -18, 22, { nombre: 'Arco del Sendero Antiguo', estilo: 'arco_roto', ancho: 11, alto: 8.5, piedraPolyHaven: 'medieval_blocks_05', musgo: 1.1, hiedra: true, escombros: true, semilla: 21 }).rotY = 38;
+      crearElemento(esc, 'fauna', 0, -6, { nombre: 'Murciélagos de la Bóveda', especie: 'murcielagos', cantidad: 12, radio: 11, altura: 5.5, velocidad: 1.0, semilla: 31 });
+      crearElemento(esc, 'fauna', 12, 14, { nombre: 'Luciérnagas de la Ribera', especie: 'luciernagas', cantidad: 18, radio: 16, altura: 3.2, velocidad: 0.9, semilla: 41 });
+      crearElemento(esc, 'fauna', 6, 18, { nombre: 'Aves del Valle', especie: 'pajaros', cantidad: 12, radio: 38, altura: 26, velocidad: 0.95, semilla: 51 });
+      colocarPuentesNaturales(esc, rng, { cantidad: 1, soloRios: true, estilos: ['cuerda', 'piedra_enana'] });
+      const ini = crearElemento(esc, 'inicio', -1, 50, { nombre: 'Mirador del Santuario' });
+      ini.rotY = 180;
+    } });
+
+  registrarPlantilla({ id: 'minas_moria', nombre: 'Salas de Moria', icono: '⛏',
+    desc: 'Desfiladero montañoso a plena luz del día con las Puertas de Durin perforadas en la cordillera: gigantescas salas enanas de doble columnata octogonal, bóvedas ojivales, braseros, antorchas reales y gotas cayendo del techo.',
+    tam: 512, resMin: 257, bioma: 'montana',
+    aplicar(esc, rng) {
+      esc.ambiente.hora = 11.5;
+      esc.ambiente.niebla = 0.16;
+      esc.ambiente.nubes = 0.30;
+      esc.terreno.agua = { activa: false, nivel: 0, color: null };
+      esc.terreno.rocaPared = 'granito';
+      esc.terreno.hierbaAuto = 0.45;
+      const t = esc.terreno, r = t.res, p = paso(esc), mitad = t.tam / 2;
+      const N = crearRuido(rng.int(1, 99999));
+
+      // 1) Desfiladero sombrío flanqueado por picos escarpados y un gran muro montañoso al norte donde se abren las Puertas
+      for (let j = 0; j < r; j++) {
+        const z = -mitad + j * p;
+        for (let i = 0; i < r; i++) {
+          const x = -mitad + i * p;
+          const ondul = N.fbm(x / 58, z / 58, 4) * 4.5 + N.ruido(x / 18, z / 18) * 1.1;
+          let h = 5.0 + ondul * 0.4;
+          // Gran macizo de las Montañas Nubladas al norte (z < -6)
+          const norte = clamp((-4 - z) / 24, 0, 1);
+          if (norte > 0) {
+            const cN = norte * norte * (3 - 2 * norte);
+            const picoC = Math.exp(-((x) * (x)) / (2 * 78 * 78));
+            const picoW = Math.exp(-((x + 68) * (x + 68)) / (2 * 48 * 48));
+            const picoE = Math.exp(-((x - 68) * (x - 68)) / (2 * 48 * 48));
+            const cresta = 34 + picoC * 42 + (picoW + picoE) * 28 + (N.fbm(x / 32, z / 32, 4) * 0.5 + 0.5) * 20;
+            h += cN * cresta;
+          }
+          // Paredes escarpadas del desfiladero a ambos lados de la calzada sur
+          const dVal = Math.max(0, Math.abs(x) - 24);
+          if (dVal > 0 && z > -20) {
+            const fv = clamp(dVal / 65, 0, 1);
+            h += fv * fv * (38 + (N.fbm(x / 26, z / 26, 3) * 0.5 + 0.5) * 18);
+          }
+          // Explanada llana delante de las Puertas de Durin
+          const dEx = Math.hypot(x * 0.72, (z - 16) * 0.52);
+          if (dEx < 24) {
+            const wEx = clamp(1 - dEx / 24, 0, 1);
+            h = lerp(h, 5.2 + N.ruido(x / 18, z / 18) * 0.25, wEx * wEx * (3 - 2 * wEx));
+          }
+          t.alturas[j * r + i] = h;
+        }
+      }
+
+      // 2) Gran Complejo Subterráneo estilo Moria: 5 salas gigantes con doble columnata octogonal, nervaduras ojivales, braseros y gotas
+      const moria = crearElemento(esc, 'cueva', 0, -10, {
+        nombre: 'Salas de Khazad-dûm',
+        ancho: 12.0, alto: 11.2, numBovedas: 5, tunel: false,
+        perfilBoveda: 'moria',
+        paredModo: 'polyhaven', piedra: 'granito', paredPolyHaven: 'stone_wall',
+        suelo: 'empedrado', sueloPolyHaven: 'floor_tiles_06', escalaTex: 3.4,
+        columnas: 'moria', densidadColumnas: 0.85, columnaPolyHaven: 'rock_wall_04',
+        detallesPared: 'moria', detallePolyHaven: 'stone_wall',
+        estalactitas: true, gotas: true, intensidadGotas: 0.78,
+        iluminacion: 'braseros_moria',
+        luzPuerta: 1.45, alcanceLuzPuerta: 38, hazPuerta: true,
+        intensidadAntorchas: 1.1, alcanceAntorchas: 1.15, densidadAntorchas: 1.0, luzAmbienteCueva: 0.06,
+        semilla: 77,
+        bovedas: [
+          { nombre: 'Puertas de Durin', ancho: 12.6, alto: 11.4, largo: 16.0, giro: 0, suelo: 'empedrado' },
+          { nombre: 'Sala de las Veintiuna Columnas', ancho: 26.0, alto: 20.0, largo: 32.0, giro: 4, suelo: 'lajas' },
+          { nombre: 'Puente de Khazad-dûm', ancho: 23.0, alto: 19.0, largo: 26.0, giro: -4, suelo: 'abismo_viaducto' },
+          { nombre: 'Nave de los Señores Enanos', ancho: 24.0, alto: 18.5, largo: 28.0, giro: 10, suelo: 'losas_enanas' },
+          { nombre: 'Salón de Mithril', ancho: 19.0, alto: 16.0, largo: 22.0, giro: 0, suelo: 'grava' }
+        ]
+      });
+      moria.rotY = 0;
+      envolverCuevaConMontana(esc, moria, { margen: 50, extraCumbre: 26 });
+
+      // 3) Lago oscuro del Guardián y cascada montañosa en el flanco este
+      const lagoOeste = crearElemento(esc, 'lago', -24, 24, { nombre: 'Lago del Guardián', radio: 15, nivel: -0.3, color: '#1a3842', semilla: 14 });
+      excavarLago(esc, lagoOeste);
+
+      const cascM = crearElemento(esc, 'cascada', 32, -6, {
+        nombre: 'Torrente de Caradhras', ancho: 6.4, alto: 28, salto: 4.5,
+        color: '#2d5f6e', estiloAgua: 'espumosa', aguaPolyHaven: '',
+        rocas: true, rocaModo: 'montana', piedra: 'auto', rocaPolyHaven: '',
+        cantidadRocas: 20, tamMinRocas: 0.8, tamMaxRocas: 3.4, distribucionRocas: 'escalonada', dispersionRocas: 1.1,
+        bruma: 0.9, poza: true, lava: false, semilla: 51
+      });
+      cascM.rotY = -12;
+
+      // 4) Calzada enana de losas hasta las Puertas de Durin flanqueada por braseros y antorchas reales
+      const calzada = crearCamino(esc, {
+        tipo: 'adoquin', ancho: 5.4, nombre: 'Calzada de Khazad',
+        puntos: [
+          { x: 0, z: 54 }, { x: 0, z: 32 }, { x: 0, z: 12 }, { x: 0, z: -8 }
+        ]
+      });
+      ajustarTerrenoACamino(esc, calzada, { margen: 6 });
+
+      for (const zB of [26, 12, -2]) {
+        for (const sx of [-1, 1]) {
+          crearElemento(esc, 'antorcha', sx * (zB === -2 ? 7.2 : 5.4), zB, {
+            nombre: zB === -2 ? 'Brasero de las Puertas' : 'Brasero de la Calzada',
+            estilo: zB === -2 ? 'pilar_moria' : 'brasero',
+            colorLlama: '#ff8520',
+            tam: zB === -2 ? 1.35 : 1.1,
+            intensidad: zB === -2 ? 10.0 : 6.5,
+            alcance: 28,
+            chispas: true
+          });
+        }
+      }
+
+      // 5) Riscos sombríos y algunos pinos alpinos en el desfiladero
+      crearElemento(esc, 'riscos', -48, 8, { nombre: 'Agujas del Oeste', radio: 26, cantidad: 7, altoMin: 7, altoMax: 19, piedra: 'granito' });
+      crearElemento(esc, 'riscos', 52, 10, { nombre: 'Agujas del Este', radio: 26, cantidad: 7, altoMin: 7, altoMax: 19, piedra: 'granito' });
+      crearElemento(esc, 'bosque', -36, 48, { nombre: 'Pinar Sombrío Oeste', radio: 28, densidad: 4.5, especie: 'pinsapo', sotobosque: 'natural' });
+      crearElemento(esc, 'bosque', 38, 44, { nombre: 'Pinar Sombrío Este', radio: 28, densidad: 4.5, especie: 'pinsapo', sotobosque: 'natural' });
+
+      // 6) Ruinas de guardia, fauna de las bóvedas y punto de inicio mirando de frente a las Puertas de Durin
+      crearElemento(esc, 'ruina', 19, 26, { nombre: 'Atalaya Derrumbada', estilo: 'torre_vigia', ancho: 10, alto: 9.5, piedraPolyHaven: 'stone_wall', musgo: 0.85, hiedra: true, escombros: true, semilla: 73 }).rotY = -32;
+      crearElemento(esc, 'fauna', 0, -28, { nombre: 'Murciélagos de Khazad-dûm', especie: 'murcielagos', cantidad: 16, radio: 15, altura: 9.0, velocidad: 1.1, semilla: 88 });
+      crearElemento(esc, 'fauna', -24, 24, { nombre: 'Peces del Lago del Guardián', especie: 'peces', cantidad: 14, radio: 12, altura: 1.0, velocidad: 0.85, semilla: 64 });
+      crearElemento(esc, 'fauna', 0, 12, { nombre: 'Cuervos de las Montañas Nubladas', especie: 'pajaros', cantidad: 12, radio: 42, altura: 34, velocidad: 1.0, semilla: 92 });
+      const ini = crearElemento(esc, 'inicio', 0, 36, { nombre: 'Entrada a Moria' });
+      ini.rotY = 180;
+    } });
 
   registrarPlantilla({ id: 'vacio', nombre: 'Lienzo vacío', icono: '⬜', desc: 'Suelo plano de hierba. Empieza desde cero.',
     aplicar(esc) { generarTerreno(esc, { tipo: 'plano', altura: 0 }); } });
@@ -1533,6 +2663,8 @@
         const s = buscarSitio(esc, rng, (x, z) => { const h = alturaEn(esc, x, z); return h > 6 && h < 50 && pueblos.every(p => Math.hypot(p.x - x, p.z - z) > p.props.radio + 60); });
         if (s) crearElemento(esc, 'bosque', s.x, s.z, { radio: rng.int(40, 110), densidad: rng.range(3, 8) });
       }
+      colocarPuentesNaturales(esc, rng, { cantidad: 3, estilos: ['cuerda', 'piedra_enana'] });
+      colocarNaturalezaViva(esc, rng, { ruinas: 3, pajaros: 2, luciernagas: 2, peces: 2 });
       if (pueblos[0]) crearElemento(esc, 'inicio', pueblos[0].x + pueblos[0].props.radio * 0.3, pueblos[0].z);
     } });
 
@@ -3885,6 +5017,8 @@
       esc.terreno.agua = { activa: true, nivel: 0, color: null };
       generarTerreno(esc, { tipo: 'archipielago', escala: 420, altura: 60, octavas: 6, base: -6 });
       for (let k = 0; k < 16; k++) { const s = buscarSitio(esc, rng, (x, z) => { const h = alturaEn(esc, x, z); return h > 3 && h < 30; }); if (s) crearElemento(esc, 'bosque', s.x, s.z, { radio: rng.int(20, 60), especie: 'palmera_datilera', densidad: rng.range(2, 6) }); }
+      colocarPuentesNaturales(esc, rng, { cantidad: 3, estilos: ['cuerda', 'cuerda', 'piedra_enana'], prefAgua: true });
+      colocarNaturalezaViva(esc, rng, { ruinas: 2, pajaros: 2, peces: 3 });
     } });
 
   registrarPlantilla({ id: 'montanas', nombre: 'Cordillera', icono: '🏔', desc: 'Montañas escarpadas con cumbres nevadas y un valle.', tam: 4096, bioma: 'templado',
@@ -3894,6 +5028,8 @@
       generarTerreno(esc, { tipo: 'montanas', escala: 1100, altura: 420, octavas: 7, riscos: 0.8 });
       ponerRiscosEnCumbres(esc, rng, 10, 160, 10, 45);
       for (let k = 0; k < 18; k++) { const s = buscarSitio(esc, rng, (x, z) => { const h = alturaEn(esc, x, z); return h > 12 && h < 150; }); if (s) crearElemento(esc, 'bosque', s.x, s.z, { radio: rng.int(60, 160), especie: rng.pick(['pinsapo', 'pino_pinonero']), densidad: rng.range(1.5, 4) }); }
+      colocarPuentesNaturales(esc, rng, { cantidad: 3, estilos: ['piedra_enana', 'cuerda', 'hierro'], minProf: 7.5 });
+      colocarNaturalezaViva(esc, rng, { ruinas: 3, pajaros: 3, luciernagas: 2, peces: 1 });
     } });
 
   registrarPlantilla({ id: 'desierto', nombre: 'Desierto', icono: '🏜', desc: 'Dunas, mesetas rocosas y un oasis.', tam: 2048, bioma: 'desierto',
@@ -3902,13 +5038,260 @@
       const oasis = buscarSitio(esc, rng, () => true);
       if (oasis) { crearElemento(esc, 'lago', oasis.x, oasis.z, { radio: 35, color: '#2b8a8f' }); crearElemento(esc, 'bosque', oasis.x, oasis.z, { radio: 60, especie: 'palmera_datilera', densidad: 2 }); }
       for (let k = 0; k < 12; k++) { const s = buscarSitio(esc, rng, () => true); if (s) crearElemento(esc, 'bosque', s.x, s.z, { radio: rng.int(30, 80), especie: 'cactus', densidad: 0.6, rocas: 0.4 }); }
+      colocarNaturalezaViva(esc, rng, { ruinas: 2, pajaros: 1, musgoBajo: true });
     } });
 
-  registrarPlantilla({ id: 'volcan', nombre: 'Volcán', icono: '🌋', desc: 'Isla volcánica con cráter, ceniza y roca.', tam: 2048, bioma: 'volcanico',
-    aplicar(esc) {
+  registrarPlantilla({ id: 'volcan', nombre: 'Volcán', icono: '🌋', desc: 'Isla volcánica con cráter, fumarolas, grietas de lava, ceniza y roca.', tam: 2048, bioma: 'volcanico',
+    aplicar(esc, rng) {
       esc.terreno.agua = { activa: true, nivel: 3, color: null };
       generarTerreno(esc, { tipo: 'crater', escala: 300, altura: 260, octavas: 5 });
+      colocarPuentesNaturales(esc, rng, { cantidad: 2, estilos: ['hierro', 'piedra_enana'], minProf: 6.5 });
+      colocarNaturalezaViva(esc, rng, { volcanicos: 6, ruinas: 1, pajaros: 1, musgoBajo: true });
     } });
+
+  // Colocación procedural inteligente de puentes colgantes y viaductos sobre ríos, estrechos de agua, desfiladeros y cañones.
+  // Comprueba que ambos estribos apoyen en terreno sólido a cota similar, con hueco/agua profundo debajo y accesos transitables.
+  function colocarPuentesNaturales(esc, rng, opts) {
+    opts = opts || {};
+    const objetivo = clamp(opts.cantidad == null ? 3 : opts.cantidad, 1, 8);
+    const estilos = Array.isArray(opts.estilos) && opts.estilos.length ? opts.estilos : ['cuerda', 'piedra_enana', 'hierro'];
+    const minProf = opts.minProf || 5.0;
+    const minLargo = opts.minLargo || 14;
+    const maxLargo = opts.maxLargo || 68;
+    const puestos = [];
+    const t = esc.terreno;
+    const mitad = t.tam * 0.5 - 32;
+    if (mitad < 26) return puestos;
+
+    const aguaActiva = !!(t.agua && t.agua.activa);
+    const nivelAgua = aguaActiva ? t.agua.nivel : -1e9;
+    const pueblos = (esc.elementos || []).filter(e => e.tipo === 'pueblo');
+
+    const libreSitio = (x, z, minSep, minCueva) => {
+      const sep = minSep || 54;
+      const sepCueva = minCueva == null ? 34 : minCueva;
+      if (Math.abs(x) > mitad || Math.abs(z) > mitad) return false;
+      for (const e of esc.elementos || []) {
+        if ((e.tipo === 'puente' || e.tipo === 'puente_colgante') && Math.hypot(e.x - x, e.z - z) < sep) return false;
+        if (e.tipo === 'cueva' && Math.hypot(e.x - x, e.z - z) < sepCueva) return false;
+      }
+      for (const pu of pueblos) {
+        if (Math.hypot(pu.x - x, pu.z - z) < (pu.props.radio || 45) + 18) return false;
+      }
+      return true;
+    };
+
+    const nivelarEstribo = (bx, bz, yObj) => {
+      const reg = regionPincel(esc, bx, bz, 3.8);
+      const r = t.res, p = paso(esc), half = t.tam * 0.5;
+      for (let j = reg.j0; j <= reg.j1; j++) {
+        const z = -half + j * p;
+        for (let i = reg.i0; i <= reg.i1; i++) {
+          const x = -half + i * p;
+          const d = Math.hypot(x - bx, z - bz);
+          if (d >= 3.8) continue;
+          const w = suave(1 - d / 3.8);
+          const k = j * r + i;
+          t.alturas[k] = lerp(t.alturas[k], yObj, w * 0.78);
+        }
+      }
+      olvidarRango(esc);
+    };
+
+    const crearPuenteValidado = (cx, cz, dx, dz, largo, yDeck, etiqueta, estiloForzado) => {
+      const estilo = estiloForzado || rng.pick(estilos);
+      const ancho = estilo === 'piedra_enana' ? +(rng.range(3.6, 4.6)).toFixed(1) : +(rng.range(2.8, 3.6)).toFixed(1);
+      const flecha = estilo === 'piedra_enana'
+        ? +(clamp(largo * 0.055, 0.8, 2.2)).toFixed(1)
+        : +(clamp(largo * 0.075, 1.0, 3.8)).toFixed(1);
+      const halfL = largo * 0.5;
+      // Enraizar suavemente ambas orillas justo a la cota de los estribos para que jamás flote ni haya escalón
+      nivelarEstribo(cx + dx * (halfL + 1.3), cz + dz * (halfL + 1.3), yDeck - 0.05);
+      nivelarEstribo(cx - dx * (halfL + 1.3), cz - dz * (halfL + 1.3), yDeck - 0.05);
+
+      const nombreBase = estilo === 'piedra_enana'
+        ? 'Viaducto ' + etiqueta
+        : (estilo === 'hierro' ? 'Pasarela de Hierro ' + etiqueta : 'Puente Colgante ' + etiqueta);
+      const el = crearElemento(esc, 'puente_colgante', Math.round(cx * 10) / 10, Math.round(cz * 10) / 10, {
+        nombre: nombreBase,
+        estilo,
+        ancho,
+        largo: Math.round(largo * 2) / 2,
+        flecha,
+        maderaPolyHaven: 'dark_wood',
+        piedraPolyHaven: '',
+        antorchas: true,
+        balanceo: estilo !== 'piedra_enana',
+        semilla: rng.int(1, 99999)
+      });
+      el.rotY = Math.round((Math.atan2(dx, dz) * 180 / Math.PI) * 10) / 10;
+      el.y = Math.round((yDeck - alturaEn(esc, el.x, el.z)) * 100) / 100;
+      puestos.push(el);
+      return el;
+    };
+
+    // 1) Puentes sobre ríos trazados en el escenario (cruce perpendicular exacto sobre el cauce)
+    const rios = (esc.caminos || []).filter(c => (esRio(c) || c.tipo === 'rio') && c.puntos && c.puntos.length >= 2);
+    for (const rio of rios) {
+      if (puestos.length >= objetivo) break;
+      const mu = muestrearCamino(rio, 3);
+      if (mu.length < 5) continue;
+      const candidatosRio = [];
+      for (let idxM = 2; idxM < mu.length - 2; idxM += 2) {
+        const a = mu[idxM - 1], b = mu[idxM + 1];
+        const tx = b.x - a.x, tz = b.z - a.z, lT = Math.hypot(tx, tz) || 1;
+        const dx = -tz / lT, dz = tx / lT;
+        const cx = mu[idxM].x, cz = mu[idxM].z;
+        if (!libreSitio(cx, cz, 26, 14)) continue;
+        const largo = clamp((rio.ancho || 7) * 1.9 + 6.5, 13, 32);
+        const halfL = largo * 0.5;
+        const ax = cx + dx * halfL, az = cz + dz * halfL;
+        const bx = cx - dx * halfL, bz = cz - dz * halfL;
+        if (!dentro(esc, ax, az) || !dentro(esc, bx, bz)) continue;
+        const hA = alturaEn(esc, ax, az);
+        const hB = alturaEn(esc, bx, bz);
+        const hMid = alturaEn(esc, cx, cz);
+        const minBank = Math.min(hA, hB);
+        if (Math.abs(hA - hB) > 2.6) continue;
+        if (hMid > Math.max(hA, hB) + 0.6) continue;
+        const yDeck = Math.max(hA, hB, hMid) + 0.78;
+        candidatosRio.push({ cx, cz, dx, dz, largo, yDeck, score: (minBank - hMid) * 2.0 - Math.abs(hA - hB) * 2.5 + 4 });
+      }
+      candidatosRio.sort((a, b) => b.score - a.score);
+      for (const cr of candidatosRio) {
+        if (puestos.length >= objetivo) break;
+        if (!libreSitio(cr.cx, cr.cz, 42, 14)) continue;
+        crearPuenteValidado(cr.cx, cr.cz, cr.dx, cr.dz, cr.largo, cr.yDeck, 'del Río');
+      }
+    }
+    if (opts.soloRios || puestos.length >= objetivo) return puestos;
+
+    // 2) Evaluador físico de vanos sobre agua, desfiladeros, cañones, acantilados y abismos
+    const evaluarVano = (cx, cz, dx, dz, largo) => {
+      if (largo < minLargo || largo > maxLargo) return null;
+      const halfL = largo * 0.5;
+      const ax = cx + dx * halfL, az = cz + dz * halfL;
+      const bx = cx - dx * halfL, bz = cz - dz * halfL;
+      if (!dentro(esc, ax, az) || !dentro(esc, bx, bz)) return null;
+      const hA = alturaEn(esc, ax, az);
+      const hB = alturaEn(esc, bx, bz);
+      if (Math.abs(hA - hB) > Math.min(2.8, largo * 0.095)) return null;
+      const minBank = Math.min(hA, hB);
+      const maxBank = Math.max(hA, hB);
+      if (aguaActiva && minBank < nivelAgua + 0.35) return null;
+
+      // Comprobar suelo firme detrás de ambos estribos (acceso transitable)
+      const hA2 = alturaEn(esc, cx + dx * (halfL + 4.0), cz + dz * (halfL + 4.0));
+      const hB2 = alturaEn(esc, cx - dx * (halfL + 4.0), cz - dz * (halfL + 4.0));
+      if (aguaActiva && (hA2 < nivelAgua + 0.15 || hB2 < nivelAgua + 0.15)) return null;
+      if (Math.abs(hA2 - hA) > 3.2 || Math.abs(hB2 - hB) > 3.2) return null;
+
+      // Muestrear el vano interior: exigir agua o caída real bajo el centro y cero terreno atravesando el tablero
+      const yDeck = Math.max(maxBank + 0.14, aguaActiva ? nivelAgua + 1.05 : -1e9);
+      const flechaMax = Math.min(3.5, largo * 0.085);
+      let profMinCentro = Infinity;
+      let profMaxCentro = 0;
+      let sumAgua = 0;
+      const pasos = 7;
+      for (let s = 1; s < pasos; s++) {
+        const u = s / pasos;
+        const off = (u - 0.5) * largo;
+        const h = alturaEn(esc, cx + dx * off, cz + dz * off);
+        const yTableroU = yDeck - 4 * flechaMax * u * (1 - u);
+        if (u > 0.18 && u < 0.82 && h > yTableroU - 0.85) return null;
+        if (u >= 0.28 && u <= 0.72) {
+          const profU = yDeck - h;
+          profMinCentro = Math.min(profMinCentro, profU);
+          profMaxCentro = Math.max(profMaxCentro, profU);
+          if (aguaActiva && h < nivelAgua - 0.18) sumAgua++;
+        }
+      }
+      const esCruceAgua = aguaActiva && sumAgua >= 2 && profMinCentro >= 1.5;
+      const esCruceAbismo = profMinCentro >= minProf;
+      if (!esCruceAgua && !esCruceAbismo) return null;
+
+      const score = profMinCentro * 1.35 + profMaxCentro * 0.35 + (esCruceAgua ? 12 : 0) - Math.abs(hA - hB) * 3.2 - Math.abs(largo - 32) * 0.12;
+      return { cx, cz, dx, dz, largo, yDeck, esCruceAgua, prof: profMinCentro, score };
+    };
+
+    // 3) Ray-march desde cada punto de depresión/agua sobre una rejilla uniforme para encontrar las dos orillas exactas
+    const nGrid = 42;
+    const pasoG = (mitad * 2) / nGrid;
+    const candidatos = [];
+    const maxRadioBusq = maxLargo * 0.62;
+    const dirs = [];
+    for (let k = 0; k < 6; k++) {
+      const ang = (k * Math.PI) / 6;
+      dirs.push([Math.sin(ang), Math.cos(ang)]);
+    }
+
+    const buscarOrilla = (ox, oz, dx, dz, hC, bajoAgua) => {
+      const hObj = bajoAgua ? (nivelAgua + 0.55) : (hC + minProf * 0.88);
+      for (let d = 5; d <= maxRadioBusq; d += 3.5) {
+        const x = ox + dx * d, z = oz + dz * d;
+        if (!dentro(esc, x, z)) return null;
+        const h = alturaEn(esc, x, z);
+        if (h >= hObj) {
+          // Refinar unos pasos hacia atrás para apoyarse justo en el borde sólido del acantilado/orilla
+          let dSol = d;
+          for (let ref = 1; ref <= 2; ref++) {
+            const dPrev = d - ref * 1.1;
+            if (dPrev >= 4 && alturaEn(esc, ox + dx * dPrev, oz + dz * dPrev) >= hObj) dSol = dPrev;
+          }
+          return { d: dSol + 1.2, h: alturaEn(esc, ox + dx * (dSol + 1.2), oz + dz * (dSol + 1.2)) };
+        }
+      }
+      return null;
+    };
+
+    for (let gj = 0; gj <= nGrid; gj++) {
+      const gz = -mitad + gj * pasoG + (rng.next() - 0.5) * pasoG * 0.45;
+      for (let gi = 0; gi <= nGrid; gi++) {
+        const gx = -mitad + gi * pasoG + (rng.next() - 0.5) * pasoG * 0.45;
+        const hC = alturaEn(esc, gx, gz);
+        const bajoAgua = aguaActiva && hC < nivelAgua - 0.25;
+        // Filtro ultrarrápido: o está bajo agua o está significativamente más bajo que alguno de sus vecinos cercanos
+        let esDepresion = bajoAgua;
+        if (!esDepresion) {
+          const rCheck = Math.min(28, maxLargo * 0.48);
+          const hN = alturaEn(esc, gx, gz - rCheck);
+          const hS = alturaEn(esc, gx, gz + rCheck);
+          const hE = alturaEn(esc, gx + rCheck, gz);
+          const hO = alturaEn(esc, gx - rCheck, gz);
+          if ((hN > hC + minProf * 0.7 && hS > hC + minProf * 0.7) || (hE > hC + minProf * 0.7 && hO > hC + minProf * 0.7)) {
+            esDepresion = true;
+          }
+        }
+        if (!esDepresion) continue;
+
+        let mejorLocal = null;
+        for (let k = 0; k < dirs.length; k++) {
+          const [dx, dz] = dirs[k];
+          const oPos = buscarOrilla(gx, gz, dx, dz, hC, bajoAgua);
+          if (!oPos) continue;
+          const oNeg = buscarOrilla(gx, gz, -dx, -dz, hC, bajoAgua);
+          if (!oNeg) continue;
+          const largo = oPos.d + oNeg.d;
+          if (largo < minLargo || largo > maxLargo) continue;
+          const shift = (oPos.d - oNeg.d) * 0.5;
+          const cx = gx + dx * shift;
+          const cz = gz + dz * shift;
+          const ev = evaluarVano(cx, cz, dx, dz, largo);
+          if (ev && (!mejorLocal || ev.score > mejorLocal.score)) mejorLocal = ev;
+        }
+        if (mejorLocal) candidatos.push(mejorLocal);
+      }
+    }
+
+    candidatos.sort((a, b) => b.score - a.score);
+    for (const c of candidatos) {
+      if (puestos.length >= objetivo) break;
+      if (!libreSitio(c.cx, c.cz, Math.max(58, c.largo * 1.5))) continue;
+      const etiq = c.esCruceAgua ? 'del Estrecho' : (t.bioma === 'desierto' ? 'del Cañón' : (t.bioma === 'volcanico' ? 'del Abismo' : 'del Desfiladero'));
+      crearPuenteValidado(c.cx, c.cz, c.dx, c.dz, c.largo, c.yDeck, etiq);
+    }
+    return puestos;
+  }
 
   // Relieve llamativo: cañones, acantilados, desfiladeros, mesas y tepuis. Piden detalle alto (513², resMin) para que
   // las paredes queden verticales: con menos puntos serían laderas. El diálogo «Nuevo» lo propone al elegirlas.
@@ -3931,6 +5314,115 @@
     const h0 = alturaEn(esc, x, z);
     return [[r, 0], [-r, 0], [0, r], [0, -r]].every(([a, b]) => Math.abs(alturaEn(esc, x + a, z + b) - h0) < r * 0.25);
   }
+  // Colocación procedural de elementos del Plan 2: fumarolas/grietas de lava, ruinas antiguas musgosas y fauna ambiental
+  function colocarNaturalezaViva(esc, rng, opts) {
+    opts = opts || {};
+    const aguaNiv = esc.terreno.agua && esc.terreno.agua.activa ? esc.terreno.agua.nivel : -Infinity;
+    const lejosDeOtros = (x, z, sep) => (esc.elementos || []).every(e => {
+      if (e.tipo === 'bosque' || e.tipo === 'fauna') return true;
+      return Math.hypot(e.x - x, e.z - z) >= sep;
+    });
+
+    // 1) Fumarolas, grietas de lava y cráteres volcánicos en zonas secas/elevadas
+    const nVolc = opts.volcanicos || 0;
+    const estVolc = ['grieta_lava', 'fumarola', 'crater_lava', 'grieta_lava', 'fumarola'];
+    for (let k = 0; k < nVolc; k++) {
+      const est = estVolc[k % estVolc.length];
+      const s = buscarSitio(esc, rng, (x, z) => {
+        const h = alturaEn(esc, x, z);
+        if (h <= aguaNiv + 3.5) return false;
+        return llano(esc, x, z, est === 'crater_lava' ? 12 : 7) && lejosDeOtros(x, z, 36);
+      }, 400);
+      if (!s) continue;
+      const el = crearElemento(esc, 'fumarola_lava', s.x, s.z, {
+        nombre: est === 'crater_lava' ? 'Cráter de Magma' : (est === 'fumarola' ? 'Fumarola Sulfurosa' : 'Grieta de Lava'),
+        estilo: est,
+        largo: est === 'crater_lava' ? rng.int(12, 20) : rng.int(9, 18),
+        ancho: est === 'fumarola' ? rng.range(2.2, 4.0) : rng.range(2.4, 4.4),
+        intensidad: rng.range(1.15, 1.75),
+        humo: true, cenizas: true, luz: true,
+        semilla: rng.int(10, 9999)
+      });
+      el.rotY = Math.round(rng.range(0, 360));
+    }
+
+    // 2) Ruinas antiguas semiderruidas sobre cotas llanas/miradores
+    const nRuinas = opts.ruinas || 0;
+    const estRuina = ['arco_roto', 'torre_vigia', 'muralla', 'templo_ruinas'];
+    const phRuina = ['medieval_blocks_05', 'stone_wall', 'rock_wall_04', 'rustic_stone_wall_02'];
+    for (let k = 0; k < nRuinas; k++) {
+      const est = estRuina[(k + rng.int(0, 3)) % estRuina.length];
+      const s = buscarSitio(esc, rng, (x, z) => {
+        const h = alturaEn(esc, x, z);
+        if (h <= aguaNiv + 4.0) return false;
+        return llano(esc, x, z, 11) && lejosDeOtros(x, z, 48);
+      }, 450);
+      if (!s) continue;
+      const el = crearElemento(esc, 'ruina', s.x, s.z, {
+        nombre: est === 'torre_vigia' ? 'Torre Vigía en Ruinas' : (est === 'muralla' ? 'Muralla Semiderruida' : (est === 'templo_ruinas' ? 'Santuario en Ruinas' : 'Arco Antiguo Roto')),
+        estilo: est,
+        ancho: rng.int(10, 16),
+        alto: rng.int(7, 13),
+        piedraPolyHaven: phRuina[k % phRuina.length],
+        musgo: opts.musgoBajo ? rng.range(0.15, 0.45) : rng.range(0.75, 1.25),
+        hiedra: !opts.musgoBajo,
+        escombros: true,
+        semilla: rng.int(10, 9999)
+      });
+      el.rotY = Math.round(rng.range(0, 360));
+    }
+
+    // 3) Bandadas de pájaros sobrevolando valles/acantilados
+    for (let k = 0; k < (opts.pajaros || 0); k++) {
+      const s = buscarSitio(esc, rng, (x, z) => alturaEn(esc, x, z) > aguaNiv - 4, 200);
+      if (!s) continue;
+      crearElemento(esc, 'fauna', s.x, s.z, {
+        nombre: 'Bandada de Aves',
+        especie: 'pajaros',
+        cantidad: rng.int(10, 18),
+        radio: rng.int(28, 56),
+        altura: rng.int(22, 42),
+        velocidad: rng.range(0.85, 1.2),
+        semilla: rng.int(10, 9999)
+      });
+    }
+
+    // 4) Luciérnagas en zonas verdes / bosques
+    for (let k = 0; k < (opts.luciernagas || 0); k++) {
+      const s = buscarSitio(esc, rng, (x, z) => alturaEn(esc, x, z) > aguaNiv + 2 && llano(esc, x, z, 8), 250);
+      if (!s) continue;
+      crearElemento(esc, 'fauna', s.x, s.z, {
+        nombre: 'Enjambre de Luciérnagas',
+        especie: 'luciernagas',
+        cantidad: rng.int(14, 24),
+        radio: rng.int(12, 22),
+        altura: rng.range(2.2, 4.2),
+        velocidad: rng.range(0.8, 1.15),
+        semilla: rng.int(10, 9999)
+      });
+    }
+
+    // 5) Bancos de peces bajo aguas cristalinas (lagos o costas someras)
+    if (opts.peces && isFinite(aguaNiv)) {
+      for (let k = 0; k < opts.peces; k++) {
+        const s = buscarSitio(esc, rng, (x, z) => {
+          const prof = aguaNiv - alturaEn(esc, x, z);
+          return prof > 1.4 && prof < 9.0;
+        }, 350);
+        if (!s) continue;
+        crearElemento(esc, 'fauna', s.x, s.z, {
+          nombre: 'Banco de Peces',
+          especie: 'peces',
+          cantidad: rng.int(12, 22),
+          radio: rng.int(10, 20),
+          altura: 1.0,
+          velocidad: rng.range(0.8, 1.25),
+          semilla: rng.int(10, 9999)
+        });
+      }
+    }
+  }
+
   registrarPlantilla({ id: 'gran_canon', nombre: 'Gran Cañón', icono: '🏜', resMin: 513, tam: 2048, bioma: 'desierto',
     desc: 'Altiplano desértico cortado por cañones de paredes en escalones, con agujas de roca en el fondo.',
     aplicar(esc, rng) {
@@ -3939,6 +5431,8 @@
       const r = rangoAlturas(esc);
       bosquesDonde(esc, rng, 10, (x, z) => alturaEn(esc, x, z) > r.max - 30 && llano(esc, x, z, 20), g => ({ radio: g.int(30, 70), especie: 'cactus', densidad: 0.5, rocas: 0.5 }));
       bosquesDonde(esc, rng, 6, (x, z) => alturaEn(esc, x, z) < r.min + 15 && llano(esc, x, z, 10), g => ({ radio: g.int(15, 30), especie: 'palmera_datilera', densidad: 1.2 }));
+      colocarPuentesNaturales(esc, rng, { cantidad: 3, estilos: ['cuerda', 'cuerda', 'piedra_enana'], minProf: 8.0 });
+      colocarNaturalezaViva(esc, rng, { ruinas: 3, pajaros: 2, musgoBajo: true });
       const v = buscarSitio(esc, rng, (x, z) => alturaEn(esc, x, z) > r.max - 25 && llano(esc, x, z, 15), 400);
       if (v) crearElemento(esc, 'camara', v.x, v.z, {});
     } });
@@ -3948,6 +5442,8 @@
       esc.terreno.agua = { activa: true, nivel: 0, color: null };
       generarTerreno(esc, { tipo: 'acantilados', escala: 520, altura: 70, octavas: 5 });
       bosquesDonde(esc, rng, 14, (x, z) => alturaEn(esc, x, z) > 30 && llano(esc, x, z, 25), g => ({ radio: g.int(40, 110), especie: g.pick(['pino_pinonero', 'pinsapo']), densidad: g.range(1.2, 3) }));
+      colocarPuentesNaturales(esc, rng, { cantidad: 3, estilos: ['piedra_enana', 'cuerda'], prefAgua: true });
+      colocarNaturalezaViva(esc, rng, { ruinas: 3, pajaros: 3, peces: 2 });
       const v = buscarSitio(esc, rng, (x, z) => { const h = alturaEn(esc, x, z); return h > 25 && [[30, 0], [-30, 0], [0, 30], [0, -30]].some(([a, b]) => alturaEn(esc, x + a, z + b) < 0); }, 2000);
       if (v) crearElemento(esc, 'camara', v.x, v.z, {});
     } });
@@ -3959,6 +5455,8 @@
       ponerRiscosEnCumbres(esc, rng, 8, 90, 6, 26);
       const r = rangoAlturas(esc);
       bosquesDonde(esc, rng, 16, (x, z) => alturaEn(esc, x, z) < r.min + (r.max - r.min) * 0.45 && llano(esc, x, z, 20), g => ({ radio: g.int(40, 120), especie: g.pick(['pinsapo', 'liquidambar']), densidad: g.range(1.5, 3.5) }));
+      colocarPuentesNaturales(esc, rng, { cantidad: 4, estilos: ['piedra_enana', 'cuerda', 'hierro'], minProf: 9.0 });
+      colocarNaturalezaViva(esc, rng, { ruinas: 3, pajaros: 2, luciernagas: 2 });
     } });
   registrarPlantilla({ id: 'valle_mesas', nombre: 'Valle de las mesas', icono: '🗿', resMin: 513, tam: 2048, bioma: 'desierto',
     desc: 'Llanura roja con mesas de paredes verticales en terrazas y agujas de roca sueltas.',
@@ -3966,6 +5464,8 @@
       esc.terreno.cotaNieve = 100000;   // las cimas son del mismo suelo que el llano (no roca ni nieve)
       generarTerreno(esc, { tipo: 'mesas', escala: 600, altura: 70, octavas: 5 });
       bosquesDonde(esc, rng, 12, (x, z) => alturaEn(esc, x, z) < 12 && llano(esc, x, z, 15), g => ({ radio: g.int(30, 80), especie: 'cactus', densidad: 0.5, rocas: 0.6 }));
+      colocarPuentesNaturales(esc, rng, { cantidad: 2, estilos: ['cuerda', 'piedra_enana'], minProf: 7.5 });
+      colocarNaturalezaViva(esc, rng, { ruinas: 3, pajaros: 2, musgoBajo: true });
     } });
   registrarPlantilla({ id: 'tepuis', nombre: 'Tepuis', icono: '🗻', resMin: 513, tam: 4096, bioma: 'tropical',
     desc: 'Selva con mesetas gigantes de paredes verticales de cientos de metros.',
@@ -3973,6 +5473,8 @@
       esc.terreno.cotaNieve = 100000;   // las cimas son del mismo suelo que el llano (no roca ni nieve)
       generarTerreno(esc, { tipo: 'tepuis', escala: 1200, altura: 320, octavas: 5 });
       bosquesDonde(esc, rng, 24, (x, z) => alturaEn(esc, x, z) < 40 && llano(esc, x, z, 25), g => ({ radio: g.int(60, 160), especie: 'palmera_datilera', densidad: g.range(1.5, 3.5) }));
+      colocarPuentesNaturales(esc, rng, { cantidad: 3, estilos: ['cuerda', 'cuerda', 'piedra_enana'], minProf: 9.0, maxLargo: 96 });
+      colocarNaturalezaViva(esc, rng, { ruinas: 2, pajaros: 3, luciernagas: 2 });
     } });
 
   // Crea un escenario a partir de una plantilla
@@ -4080,6 +5582,7 @@
     PUENTES, excavarLago, crucesCaminoRio, ajustarPuenteACamino, ponerPuentes, puentesDeCamino, terraplenesPuentes, puntoEnD, aguaEn, alturaCalzadaEn,
     esRio, profundidadRio, nivelesRio, mitadTerrenoPueblo, puntoSalidaPueblo, anguloLocalPueblo, conectarCaminosPueblo,
     crearElemento, buscarElemento, buscarCamino, quitar, duplicarElemento, radioElemento, prepararPueblo, copiaProfunda,
+    generarBovedasCueva, aplicarEstiloMoriaCueva, obtenerBovedasCueva, calcularEspinaCueva, calcularColumnasCueva, calcularPuentesCueva, esSueloAbismo, orientarCuevaEnLadera, envolverCuevaConMontana, colocarPuentesNaturales,
     FOTORREALISMO_DEFECTO, normalizarFotorrealismo,
     serializar, deserializar, remuestrear, bytesABase64, base64ABytes
   };

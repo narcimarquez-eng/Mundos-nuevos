@@ -125,7 +125,7 @@ const AYUDAS_TACTIL = {
   vuelo: 'Joystick para moverte · arrastra para mirar · ▲ ▼ subir y bajar',
   paseo: 'Joystick para andar · arrastra para mirar',
   recorrido: 'Velocidad y cámara en ⚙',
-  prueba: 'Arrastra para girar cámara · botones inferiores para cambiar modo'
+  prueba: 'Ruleta izquierda para mover · botones derechos para saltar/correr · arrastra para girar cámara'
 };
 function usarModo(m) {
   if (m === 'recorrido' && !esc.caminos.some(c => c.puntos.length >= 2)) { aviso('Este escenario no tiene caminos para recorrer'); return; }
@@ -212,11 +212,30 @@ function actualizarVuelo(dt) {
   camara.position.addScaledVector(mov, vel * dt);
   const m = esc.terreno.tam / 2 * 1.4;
   camara.position.x = THREE.MathUtils.clamp(camara.position.x, -m, m); camara.position.z = THREE.MathUtils.clamp(camara.position.z, -m, m);
-  const suelo = E.sueloEn(esc, camara.position.x, camara.position.z);
-  if (paseo) {
-    const objetivo = suelo + 1.7;
-    camara.position.y += (objetivo - camara.position.y) * Math.min(1, dt * 12);
-  } else camara.position.y = Math.max(camara.position.y, suelo + 1);
+  const sdk = escena && escena.sdk;
+  if (paseo && sdk) {
+    const pies = { x: camara.position.x, y: camara.position.y - 1.7, z: camara.position.z };
+    const col = sdk.resolverCapsula(pies, null, { radio: 0.45, alto: 1.75, pasoAlto: 0.9 });
+    camara.position.x = pies.x;
+    camara.position.z = pies.z;
+    let objetivo = col.suelo.altura + 1.7;
+    if (col.suelo.enCueva && col.suelo.yTecho != null) objetivo = Math.min(objetivo, col.suelo.yTecho - 0.35);
+    camara.position.y += (objetivo - camara.position.y) * Math.min(1, dt * 14);
+  } else if (!paseo && sdk && sdk.estaEnCueva) {
+    const enCueva = sdk.estaEnCueva(camara.position.x, camara.position.y, camara.position.z, 1.2);
+    if (enCueva) {
+      camara.position.y = THREE.MathUtils.clamp(camara.position.y, enCueva.ySuelo + 0.45, Math.max(enCueva.ySuelo + 0.9, enCueva.yTecho - 0.35));
+    } else {
+      const suelo = E.sueloEn(esc, camara.position.x, camara.position.z);
+      camara.position.y = Math.max(camara.position.y, suelo + 1);
+    }
+  } else {
+    const suelo = E.sueloEn(esc, camara.position.x, camara.position.z);
+    if (paseo) {
+      const objetivo = suelo + 1.7;
+      camara.position.y += (objetivo - camara.position.y) * Math.min(1, dt * 12);
+    } else camara.position.y = Math.max(camara.position.y, suelo + 1);
+  }
   camara.rotation.set(0, 0, 0, 'YXZ');
   camara.rotation.order = 'YXZ'; camara.rotation.y = mirada.yaw; camara.rotation.x = mirada.pitch;
 }
@@ -339,6 +358,9 @@ $('btn-limpiar-pbr').addEventListener('click', async () => {
 });
 $('btn-ajustes').addEventListener('click', () => { $('ajustes').hidden = !$('ajustes').hidden; if (!$('ajustes').hidden) sincronizarUIFoto(); });
 $('inp-hora').addEventListener('input', e => { esc.ambiente.hora = +e.target.value; escena.setHora(esc.ambiente.hora); $('val-hora').textContent = fmtHora(esc.ambiente.hora); });
+$('inp-exp').addEventListener('input', e => { const v = +e.target.value; escena.setIluminacion({ exposicion: v }); $('val-exp').textContent = Math.round(v * 100) + '%'; });
+$('inp-sol').addEventListener('input', e => { const v = +e.target.value; escena.setIluminacion({ intensidadSol: v }); $('val-sol').textContent = Math.round(v * 100) + '%'; });
+$('inp-amb').addEventListener('input', e => { const v = +e.target.value; escena.setIluminacion({ intensidadAmbiente: v }); $('val-amb').textContent = Math.round(v * 100) + '%'; });
 $('inp-nubes').addEventListener('input', e => { esc.ambiente.nubes = +e.target.value; escena.setNubes(esc.ambiente.nubes); $('val-nubes').textContent = Math.round(esc.ambiente.nubes * 100) + '%'; });
 $('sel-cielo').addEventListener('change', e => { esc.ambiente.cielo = e.target.value; escena.setCielo(esc.ambiente.cielo); });
 $('chk-ciclo').addEventListener('change', e => { prefs.ciclo = e.target.checked; guardarPrefs(); });
@@ -363,6 +385,9 @@ $('sel-camino').addEventListener('change', () => { if (modo === 'recorrido') pre
 function rellenarAjustes() {
   sincronizarUIFoto();
   $('inp-hora').value = esc.ambiente.hora; $('val-hora').textContent = fmtHora(esc.ambiente.hora);
+  const exp = esc.ambiente.exposicion == null ? 1.0 : esc.ambiente.exposicion; $('inp-exp').value = exp; $('val-exp').textContent = Math.round(exp * 100) + '%';
+  const sol = esc.ambiente.intensidadSol == null ? 1.0 : esc.ambiente.intensidadSol; $('inp-sol').value = sol; $('val-sol').textContent = Math.round(sol * 100) + '%';
+  const amb = esc.ambiente.intensidadAmbiente == null ? 1.0 : esc.ambiente.intensidadAmbiente; $('inp-amb').value = amb; $('val-amb').textContent = Math.round(amb * 100) + '%';
   const nb = esc.ambiente.nubes == null ? 0.4 : esc.ambiente.nubes; $('inp-nubes').value = nb; $('val-nubes').textContent = Math.round(nb * 100) + '%';
   $('sel-cielo').value = esc.ambiente.cielo === 'foto' ? 'foto' : esc.ambiente.cielo === 'procedural' ? 'procedural' : 'dinamico';
   $('inp-niebla').value = esc.ambiente.niebla; $('val-niebla').textContent = Math.round(esc.ambiente.niebla * 100) + '%';

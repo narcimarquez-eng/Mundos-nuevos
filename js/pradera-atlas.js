@@ -16,11 +16,11 @@
       nombre: 'Hierba de Pradera',
       cols: 2,
       rows: 2,
-      tam: 512,
-      anchoBase: 0.94,
-      altoBase: 0.50,
-      swayAmp: 0.090,
-      swayFreq: 2.10,
+      tam: 1024,
+      anchoBase: 1.04,
+      altoBase: 0.54,
+      swayAmp: 0.105,
+      swayFreq: 2.05,
       celdas: ['mata_frondosa', 'gramineas_finas', 'trebol_campo', 'hierba_rustica']
     },
     trigo: {
@@ -28,11 +28,11 @@
       nombre: 'Campos de Trigo Bajo',
       cols: 2,
       rows: 2,
-      tam: 512,
-      anchoBase: 1.06,
-      altoBase: 0.66,
-      swayAmp: 0.135,
-      swayFreq: 1.95,
+      tam: 768,
+      anchoBase: 1.08,
+      altoBase: 0.68,
+      swayAmp: 0.145,
+      swayFreq: 1.92,
       celdas: ['trigo_dorado', 'trigo_claro_viento', 'trigo_en_sazon', 'trigo_con_amapola']
     },
     flores: {
@@ -40,11 +40,11 @@
       nombre: 'Pradera con Flores',
       cols: 2,
       rows: 2,
-      tam: 512,
-      anchoBase: 0.96,
-      altoBase: 0.56,
-      swayAmp: 0.095,
-      swayFreq: 2.25,
+      tam: 1024,
+      anchoBase: 1.00,
+      altoBase: 0.58,
+      swayAmp: 0.102,
+      swayFreq: 2.20,
       celdas: ['margaritas_oro', 'amapolas_rojas', 'lavanda_campanillas', 'prado_silvestre']
     }
   };
@@ -57,12 +57,12 @@
       nombre: 'Hierba Alta (1 m)',
       cols: 2,
       rows: 2,
-      tam: 512,
-      anchoBase: 1.06,
-      altoBase: 1.00,
-      swayAmp: 0.165,
-      swayFreq: 1.85,
-      pushAmp: 0.34,
+      tam: 1024,
+      anchoBase: 1.12,
+      altoBase: 1.04,
+      swayAmp: 0.180,
+      swayFreq: 1.82,
+      pushAmp: 0.36,
       celdas: ['herbazal_1m', 'carrizo_alto', 'graminea_alta', 'pradera_tupida_1m']
     },
     bambu: {
@@ -70,8 +70,8 @@
       nombre: 'Bambú Tupido',
       cols: 2,
       rows: 2,
-      tam: 512,
-      anchoBase: 0.72,
+      tam: 768,
+      anchoBase: 0.74,
       altoBase: 1.28,
       swayAmp: 0.115,
       swayFreq: 1.65,
@@ -83,8 +83,8 @@
       nombre: 'Juncos y Espadañas',
       cols: 2,
       rows: 2,
-      tam: 512,
-      anchoBase: 0.94,
+      tam: 768,
+      anchoBase: 0.96,
       altoBase: 1.46,
       swayAmp: 0.165,
       swayFreq: 1.72,
@@ -98,13 +98,27 @@
     nombre: 'Hierba Baja de Caminos',
     cols: 2,
     rows: 2,
-    tam: 512,
-    anchoBase: 0.56,
-    altoBase: 0.28,
-    swayAmp: 0.042,
+    tam: 1024,
+    anchoBase: 0.58,
+    altoBase: 0.30,
+    swayAmp: 0.045,
     swayFreq: 2.45,
     pushAmp: 0.14,
     celdas: ATLAS_META.hierba.celdas
+  };
+
+  const HIERBA_CUEVA_META = {
+    id: 'hierbaCueva',
+    nombre: 'Flora de Cueva (Helechos, Musgo y Grietas)',
+    cols: 2,
+    rows: 2,
+    tam: 1024,
+    anchoBase: 0.92,
+    altoBase: 0.58,
+    swayAmp: 0.032,
+    swayFreq: 1.35,
+    pushAmp: 0.18,
+    celdas: ['helecho_gruta', 'hierba_grieta', 'musgo_brotes', 'cola_caballo_cueva']
   };
 
   const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -518,23 +532,41 @@
   }
 
   // Primitivas compartidas de dibujo botánico sobre Canvas 2D
-  function trazarHojaCurva(ctx, bx, by, tx, ty, cx, cy, anchoBase, colBase, colPunta) {
+  function trazarHojaCurva(ctx, bx, by, tx, ty, cx, cy, anchoBase, colBase, colPunta, colNervio) {
+    if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(tx) || !Number.isFinite(ty) || !Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(anchoBase)) return;
     const grad = ctx.createLinearGradient(bx, by, tx, ty);
     grad.addColorStop(0, colBase);
+    grad.addColorStop(0.55, colBase);
     grad.addColorStop(1, colPunta);
     const nx = -(ty - by);
     const ny = tx - bx;
     const len = Math.hypot(nx, ny) || 1;
-    const px = (nx / len) * (anchoBase * 0.5);
-    const py = (ny / len) * (anchoBase * 0.5);
+    const ux = nx / len;
+    const uy = ny / len;
+    const px = ux * (anchoBase * 0.5);
+    const py = uy * (anchoBase * 0.5);
 
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(bx - px, by - py);
-    ctx.quadraticCurveTo(cx - px * 0.45, cy - py * 0.45, tx, ty);
-    ctx.quadraticCurveTo(cx + px * 0.45, cy + py * 0.45, bx + px, by + py);
+    ctx.quadraticCurveTo(cx - px * 0.42, cy - py * 0.42, tx, ty);
+    ctx.quadraticCurveTo(cx + px * 0.42, cy + py * 0.42, bx + px, by + py);
     ctx.closePath();
     ctx.fill();
+
+    // Nervadura central luminosa muy fina que separa visualmente las briznas de cerca
+    if (colNervio && anchoBase >= 4.0) {
+      ctx.save();
+      ctx.strokeStyle = colNervio;
+      ctx.lineWidth = Math.max(0.8, anchoBase * 0.11);
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.42;
+      ctx.beginPath();
+      ctx.moveTo(bx + ux * (anchoBase * 0.08), by + uy * (anchoBase * 0.08));
+      ctx.quadraticCurveTo(cx + ux * (anchoBase * 0.04), cy + uy * (anchoBase * 0.04), tx, ty);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function trazarTalloFino(ctx, bx, by, cx, cy, tx, ty, grosor, color) {
@@ -744,96 +776,105 @@
   function pintarCeldaHierba(ctx, x0, y0, s, idx, rng) {
     const base = y0 + s - 2;
     const midX = x0 + s * 0.5;
+    const esc = s / 256;
     const paletas = [
-      { s: '#163313', b: '#254f1d', m: '#4f8f32', p: '#91c94c', sp: '#b4dd6e' },
-      { s: '#203b14', b: '#35581f', m: '#699937', p: '#b7cf58', sp: '#ded276' },
-      { s: '#143014', b: '#224920', m: '#44822e', p: '#7fc24b', sp: '#f4f1d0' },
-      { s: '#454a37', b: '#686e54', m: '#a6ad8a', p: '#d7dcc2', sp: '#ecefdc' }
+      { s: '#132d11', b: '#224b1b', m: '#46842c', p: '#8bc549', sp: '#c0e172', secoB: '#5d532a', secoP: '#c4b168' },
+      { s: '#1c3513', b: '#31541d', m: '#5f9033', p: '#aec954', sp: '#dce07a', secoB: '#6a5b2e', secoP: '#d2be74' },
+      { s: '#112a13', b: '#1f451e', m: '#3e7b2c', p: '#79be4a', sp: '#eef0c8', secoB: '#4f4e2a', secoP: '#b7b678' },
+      { s: '#2c381c', b: '#47572c', m: '#778a47', p: '#b2be6e', sp: '#dbe0a2', secoB: '#6e5e32', secoP: '#cbb87b' }
     ];
     const pal = paletas[idx];
 
-    // Capa trasera en sombra para dar profundidad interna a la mata
-    const nFondo = idx === 1 ? 12 : 14;
+    // 1) Capa trasera profunda en sombra (densidad y cuerpo interno de la mata)
+    const nFondo = idx === 1 ? 18 : 22;
     for (let i = 0; i < nFondo; i++) {
       const t = (i + 0.5) / nFondo;
-      const bx = x0 + s * (0.16 + t * 0.68 + (rng() - 0.5) * 0.06);
-      const lean = (t - 0.5) * s * 0.32 + (rng() - 0.5) * s * 0.14;
-      const alto = s * (0.36 + (1 - Math.abs(t - 0.5)) * 0.24 + rng() * 0.16);
-      const tx = Math.max(x0 + 10, Math.min(x0 + s - 10, bx + lean));
-      const ty = Math.max(y0 + 16, base - alto);
-      const cx = bx + lean * 0.38;
-      const cy = base - alto * 0.58;
-      trazarHojaCurva(ctx, bx, base, tx, ty, cx, cy, 8.5 + rng() * 4.5, pal.s, pal.b);
+      const bx = x0 + s * (0.12 + t * 0.76 + (rng() - 0.5) * 0.05);
+      const lean = (t - 0.5) * s * 0.42 + (rng() - 0.5) * s * 0.16;
+      const alto = s * (0.34 + (1 - Math.abs(t - 0.5)) * 0.28 + rng() * 0.18);
+      const tx = Math.max(x0 + 6 * esc, Math.min(x0 + s - 6 * esc, bx + lean));
+      const ty = Math.max(y0 + 12 * esc, base - alto);
+      const cx = bx + lean * 0.34;
+      const cy = base - alto * 0.62;
+      trazarHojaCurva(ctx, bx, base, tx, ty, cx, cy, (7.0 + rng() * 4.5) * esc, pal.s, pal.b);
     }
 
-    const nHojas = idx === 1 ? 18 : 22;
+    // 2) Capa intermedia y frontal de briznas finas arqueadas con nervadura central y alguna brizna dorada seca
+    const nHojas = idx === 1 ? 30 : 34;
     for (let i = 0; i < nHojas; i++) {
       const t = (i + 0.5) / nHojas;
-      const bx = x0 + s * (0.14 + t * 0.72 + (rng() - 0.5) * 0.05);
-      const lean = (t - 0.5) * s * 0.34 + (rng() - 0.5) * s * 0.14;
-      const alto = s * (idx === 1 ? 0.56 + rng() * 0.30 : 0.42 + (1 - Math.abs(t - 0.5)) * 0.28 + rng() * 0.18);
-      const tx = Math.max(x0 + 10, Math.min(x0 + s - 10, bx + lean));
-      const ty = Math.max(y0 + 12, base - alto);
-      const cx = bx + lean * 0.36;
-      const cy = base - alto * 0.58;
-      const ancho = idx === 1 ? 6 + rng() * 3.5 : 8 + rng() * 5;
-      // Filo de sombra lateral para separar hojas superpuestas
-      trazarHojaCurva(ctx, bx + 2.2, base, tx + 2.0, ty + 2.2, cx + 2.2, cy + 1.5, ancho * 0.92, pal.s, pal.b);
-      const colB = i % 3 === 0 ? pal.b : pal.m;
-      const colP = i % 2 === 0 ? pal.p : pal.sp;
-      trazarHojaCurva(ctx, bx, base, tx, ty, cx, cy, ancho, colB, colP);
+      const bx = x0 + s * (0.10 + t * 0.80 + (rng() - 0.5) * 0.05);
+      const arco = (t - 0.5) * s * (0.48 + rng() * 0.20) + (rng() - 0.5) * s * 0.18;
+      const esSeca = rng() < (idx === 3 ? 0.24 : 0.11);
+      const alto = s * (idx === 1
+        ? (0.48 + rng() * 0.36 - Math.abs(t - 0.5) * 0.14)
+        : (0.38 + (1 - Math.abs(t - 0.5) * 1.15) * 0.34 + rng() * 0.22));
+      const tx = Math.max(x0 + 6 * esc, Math.min(x0 + s - 6 * esc, bx + arco));
+      const ty = Math.max(y0 + 10 * esc, base - alto);
+      const cx = bx + arco * 0.32;
+      const cy = base - alto * (0.64 + rng() * 0.08);
+      const ancho = (idx === 1 ? (4.4 + rng() * 3.0) : (5.4 + rng() * 4.0)) * esc;
+
+      // Sombra lateral suave para dar relieve entre hojas superpuestas
+      trazarHojaCurva(ctx, bx + 1.8 * esc, base, tx + 1.5 * esc, ty + 1.8 * esc, cx + 1.8 * esc, cy + 1.2 * esc, ancho * 0.90, pal.s, pal.b);
+      const colB = esSeca ? pal.secoB : (i % 3 === 0 ? pal.b : pal.m);
+      const colP = esSeca ? pal.secoP : (i % 2 === 0 ? pal.p : pal.sp);
+      const colN = esSeca ? '#f3e5a6' : pal.sp;
+      trazarHojaCurva(ctx, bx, base, tx, ty, cx, cy, ancho, colB, colP, colN);
+    }
+
+    // 3) Brotes cortos frescos en el corazón de la base para que no quede hueco abajo
+    for (let k = 0; k < 12; k++) {
+      const t = (k + 0.5) / 12;
+      const bx = x0 + s * (0.18 + t * 0.64);
+      const alto = s * (0.16 + rng() * 0.16);
+      const lean = (t - 0.5) * s * 0.32 + (rng() - 0.5) * 14 * esc;
+      trazarHojaCurva(ctx, bx, base, bx + lean, base - alto, bx + lean * 0.35, base - alto * 0.62, (4.8 + rng() * 2.4) * esc, pal.b, pal.p, pal.sp);
     }
 
     if (idx === 1 || idx === 3) {
-      // Espiguillas finas de gramínea con sombra lateral
-      for (let k = 0; k < 4; k++) {
-        const bx = x0 + s * (0.24 + k * 0.17 + (rng() - 0.5) * 0.04);
-        const tx = bx + (k - 1.5) * 14 + (rng() - 0.5) * 10;
-        const ty = y0 + 18 + rng() * 26;
-        trazarTalloFino(ctx, bx + 1.5, base, (bx + tx) * 0.5 + 1.5, base - s * 0.46, tx + 1.5, ty + 1, 3.0, pal.s);
-        trazarTalloFino(ctx, bx, base, (bx + tx) * 0.5, base - s * 0.46, tx, ty, 3.0, pal.m);
-        for (let g = 0; g < 4; g++) {
+      // Espiguillas finas de gramínea silvestre balanceándose arriba
+      for (let k = 0; k < 5; k++) {
+        const bx = x0 + s * (0.20 + k * 0.15 + (rng() - 0.5) * 0.04);
+        const tx = bx + (k - 2) * 15 * esc + (rng() - 0.5) * 10 * esc;
+        const ty = y0 + (14 + rng() * 26) * esc;
+        trazarTalloFino(ctx, bx + 1.2 * esc, base, (bx + tx) * 0.5 + 1.2 * esc, base - s * 0.48, tx + 1.2 * esc, ty + 1 * esc, 2.4 * esc, pal.s);
+        trazarTalloFino(ctx, bx, base, (bx + tx) * 0.5, base - s * 0.48, tx, ty, 2.2 * esc, pal.m);
+        for (let g = 0; g < 5; g++) {
           ctx.fillStyle = pal.b;
           ctx.beginPath();
-          ctx.ellipse(tx + (g % 2 ? 4.2 : -1.8), ty + g * 6 + 1.4, 3.2, 5.4, (g % 2 ? 0.25 : -0.25), 0, Math.PI * 2);
+          ctx.ellipse(tx + (g % 2 ? 3.8 : -1.8) * esc, ty + (g * 5.2 + 1.2) * esc, 2.6 * esc, 4.6 * esc, (g % 2 ? 0.28 : -0.28), 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = pal.sp;
+          ctx.fillStyle = g < 2 ? pal.secoP : pal.sp;
           ctx.beginPath();
-          ctx.ellipse(tx + (g % 2 ? 3 : -3), ty + g * 6, 3.2, 5.4, (g % 2 ? 0.25 : -0.25), 0, Math.PI * 2);
+          ctx.ellipse(tx + (g % 2 ? 2.8 : -2.8) * esc, ty + g * 5.2 * esc, 2.5 * esc, 4.4 * esc, (g % 2 ? 0.28 : -0.28), 0, Math.PI * 2);
           ctx.fill();
         }
       }
     } else if (idx === 2) {
-      // Hojas de trébol de campo con sombra proyectada solo sobre hojas traseras y pequeños brotes crema
-      for (let k = 0; k < 5; k++) {
-        const cx = x0 + s * (0.22 + k * 0.14 + (rng() - 0.5) * 0.05);
-        const cy = base - s * (0.26 + rng() * 0.24);
-        trazarTalloFino(ctx, cx + (midX - cx) * 0.25, base, cx, cy + 28, cx, cy, 3.4, pal.s);
+      // Trébol de campo con foliolos detallados y pequeños brotes crema
+      for (let k = 0; k < 6; k++) {
+        const cx = x0 + s * (0.18 + k * 0.13 + (rng() - 0.5) * 0.05);
+        const cy = base - s * (0.24 + rng() * 0.28);
+        trazarTalloFino(ctx, cx + (midX - cx) * 0.25, base, cx, cy + 28 * esc, cx, cy, 2.8 * esc, pal.s);
         ctx.save();
         ctx.globalCompositeOperation = 'source-atop';
-        ctx.fillStyle = 'rgba(10, 26, 10, 0.45)';
+        ctx.fillStyle = 'rgba(10, 26, 10, 0.42)';
         ctx.beginPath();
-        ctx.arc(cx + 2.5, cy + 4.5, 13.5, 0, Math.PI * 2);
+        ctx.arc(cx + 2.2 * esc, cy + 4.0 * esc, 12.0 * esc, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         for (let j = 0; j < 3; j++) {
           const a = (j / 3) * Math.PI * 2 - 0.4 + rng() * 0.3;
-          ctx.fillStyle = j === 1 ? '#87cc52' : '#5aa83c';
+          ctx.fillStyle = j === 1 ? '#87cc52' : '#539e38';
           ctx.beginPath();
-          ctx.ellipse(cx + Math.cos(a) * 8, cy + Math.sin(a) * 8, 8.2, 6.2, a, 0, Math.PI * 2);
+          ctx.ellipse(cx + Math.cos(a) * 7.2 * esc, cy + Math.sin(a) * 7.2 * esc, 7.6 * esc, 5.6 * esc, a, 0, Math.PI * 2);
           ctx.fill();
         }
         if (k % 2 === 0) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'source-atop';
-          ctx.fillStyle = 'rgba(12, 28, 12, 0.42)';
-          ctx.beginPath();
-          ctx.arc(cx + 5.5, cy - 14, 6.6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
           ctx.fillStyle = pal.sp;
           ctx.beginPath();
-          ctx.arc(cx + 4, cy - 16, 6.2, 0, Math.PI * 2);
+          ctx.arc(cx + 3.5 * esc, cy - 14 * esc, 5.4 * esc, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -997,50 +1038,202 @@
 
   function pintarCeldaHierbaAlta(ctx, x0, y0, s, idx, rng) {
     const base = y0 + s - 2;
+    const esc = s / 256;
     const paletas = [
-      { s: '#112c0f', b: '#1d4619', m: '#3c7a26', p: '#7fc246', sp: '#b7df68' },
-      { s: '#193512', b: '#2b521f', m: '#568d2e', p: '#a4d354', sp: '#dce078' },
-      { s: '#0f2b14', b: '#1a4220', m: '#367432', p: '#73bc52', sp: '#cee38c' },
-      { s: '#153111', b: '#254c1c', m: '#4b862c', p: '#91c94c', sp: '#d2e27a' }
+      { s: '#0f290e', b: '#1b4317', m: '#3a7825', p: '#7ec145', sp: '#bce26c', seco: '#bfa960' },
+      { s: '#173211', b: '#294f1d', m: '#538a2d', p: '#a2d152', sp: '#e0e27c', seco: '#ccb56b' },
+      { s: '#0d2812', b: '#183f1e', m: '#347130', p: '#71ba50', sp: '#cee38c', seco: '#b6a868' },
+      { s: '#132e10', b: '#23491b', m: '#49842b', p: '#8fc74b', sp: '#d4e47c', seco: '#c4b168' }
     ];
     const pal = paletas[idx & 3];
     // Relleno basal frondoso en sombra para dar volumen y profundidad al pie del herbazal
-    for (let i = 0; i < 16; i++) {
-      const t = i / 15;
-      const bx = x0 + s * (0.14 + t * 0.72);
-      const alto = s * (0.30 + rng() * 0.24);
-      const lean = (t - 0.5) * s * 0.26 + (rng() - 0.5) * 14;
-      trazarHojaCurva(ctx, bx, base, bx + lean, base - alto, bx + lean * 0.4, base - alto * 0.62, 8.6, pal.s, pal.b);
+    for (let i = 0; i < 20; i++) {
+      const t = i / 19;
+      const bx = x0 + s * (0.12 + t * 0.76);
+      const alto = s * (0.30 + rng() * 0.26);
+      const lean = (t - 0.5) * s * 0.34 + (rng() - 0.5) * 14 * esc;
+      trazarHojaCurva(ctx, bx, base, bx + lean, base - alto, bx + lean * 0.38, base - alto * 0.64, 7.6 * esc, pal.s, pal.b);
     }
 
-    // 30-34 briznas altas arqueadas cubriendo hasta 82-96 % de la celda (~1 m real)
-    const nBriznas = idx === 3 ? 34 : 30;
+    // 38-44 briznas altas arqueadas con nervadura central y alguna espiga seca
+    const nBriznas = idx === 3 ? 44 : 38;
     for (let i = 0; i < nBriznas; i++) {
       const t = (i + 0.5) / nBriznas;
-      const bx = x0 + s * (0.12 + t * 0.76 + (rng() - 0.5) * 0.04);
-      const alto = s * (0.76 + rng() * 0.20 - Math.abs(t - 0.5) * 0.14);
-      const lean = (t - 0.5) * s * 0.42 + (rng() - 0.5) * s * 0.18;
-      const tx = Math.max(x0 + 8, Math.min(x0 + s - 8, bx + lean));
-      const ty = Math.max(y0 + 6, base - alto);
-      const cx = bx + lean * 0.34;
-      const cy = base - alto * 0.60;
-      const ancho = 5.5 + rng() * 4.2;
-      trazarHojaCurva(ctx, bx, base, tx, ty, cx, cy, ancho, i % 3 === 0 ? pal.b : pal.m, i % 2 === 0 ? pal.p : pal.sp);
+      const bx = x0 + s * (0.10 + t * 0.80 + (rng() - 0.5) * 0.04);
+      const esSeca = rng() < 0.12;
+      const alto = s * (0.70 + rng() * 0.25 - Math.abs(t - 0.5) * 0.15);
+      const lean = (t - 0.5) * s * (0.50 + rng() * 0.18) + (rng() - 0.5) * s * 0.16;
+      const tx = Math.max(x0 + 6 * esc, Math.min(x0 + s - 6 * esc, bx + lean));
+      const ty = Math.max(y0 + 6 * esc, base - alto);
+      const cx = bx + lean * 0.32;
+      const cy = base - alto * 0.64;
+      const ancho = (4.6 + rng() * 3.4) * esc;
+      trazarHojaCurva(ctx, bx + 1.4 * esc, base, tx + 1.2 * esc, ty + 1.4 * esc, cx + 1.4 * esc, cy + 1.0 * esc, ancho * 0.85, pal.s, pal.b);
+      trazarHojaCurva(
+        ctx, bx, base, tx, ty, cx, cy, ancho,
+        esSeca ? '#5d5228' : (i % 3 === 0 ? pal.b : pal.m),
+        esSeca ? pal.seco : (i % 2 === 0 ? pal.p : pal.sp),
+        esSeca ? '#f2e3a4' : pal.sp
+      );
     }
 
     // Tallos finos con penachos plumosos en carrizo y gramínea alta
-    if (idx === 1 || idx === 2) {
-      for (let k = 0; k < 5; k++) {
-        const bx = x0 + s * (0.22 + k * 0.14 + (rng() - 0.5) * 0.04);
-        const tx = bx + (k - 2) * 14 + (rng() - 0.5) * 10;
-        const ty = y0 + 10 + rng() * 20;
-        trazarTalloFino(ctx, bx, base, (bx + tx) * 0.5, base - s * 0.52, tx, ty, 3.0, pal.m);
+    if (idx === 1 || idx === 2 || idx === 3) {
+      const nPen = idx === 3 ? 3 : 6;
+      for (let k = 0; k < nPen; k++) {
+        const bx = x0 + s * (0.18 + (k / Math.max(1, nPen - 1)) * 0.64 + (rng() - 0.5) * 0.04);
+        const tx = bx + (k - (nPen - 1) * 0.5) * 14 * esc + (rng() - 0.5) * 10 * esc;
+        const ty = y0 + (8 + rng() * 22) * esc;
+        trazarTalloFino(ctx, bx, base, (bx + tx) * 0.5, base - s * 0.54, tx, ty, 2.4 * esc, pal.m);
         for (let g = 0; g < 6; g++) {
-          ctx.fillStyle = g < 3 ? pal.sp : pal.p;
+          ctx.fillStyle = g < 3 ? pal.sp : pal.seco;
           ctx.beginPath();
-          ctx.ellipse(tx + (g % 2 ? 3.5 : -3.5), ty + g * 5.2, 3.4, 5.2, g % 2 ? 0.28 : -0.28, 0, Math.PI * 2);
+          ctx.ellipse(tx + (g % 2 ? 3.2 : -3.2) * esc, ty + g * 4.8 * esc, 2.8 * esc, 4.6 * esc, g % 2 ? 0.28 : -0.28, 0, Math.PI * 2);
           ctx.fill();
         }
+      }
+    }
+  }
+
+  // Flora subterránea y de umbral de cueva: helechos pinnados, hierba de grieta, musgo frondoso y brotes húmedos
+  function pintarCeldaHierbaCueva(ctx, x0, y0, s, idx, rng) {
+    const base = y0 + s - 2;
+    const esc = s / 256;
+
+    const dibujarFrondaHelecho = (c2d, bx, by, tx, ty, cx, cy, anchoMax, colTallo, colHojaA, colHojaB) => {
+      trazarTalloFino(c2d, bx, by, cx, cy, tx, ty, 2.4 * esc, colTallo);
+      const pares = 11;
+      for (let p = 1; p <= pares; p++) {
+        const u = 0.14 + (p / (pares + 1)) * 0.82;
+        const mu = 1 - u;
+        const px = mu * mu * bx + 2 * mu * u * cx + u * u * tx;
+        const py = mu * mu * by + 2 * mu * u * cy + u * u * ty;
+        const dx = 2 * mu * (cx - bx) + 2 * u * (tx - cx);
+        const dy = 2 * mu * (cy - by) + 2 * u * (ty - cy);
+        const dl = Math.hypot(dx, dy) || 1;
+        const dirX = dx / dl, dirY = dy / dl;
+        const perpX = -dirY, perpY = dirX;
+        const perfil = Math.sin(u * Math.PI) * (1.0 - u * 0.24);
+        const largoP = anchoMax * perfil;
+        for (const lado of [-1, 1]) {
+          const lx = px + (perpX * lado * 0.86 + dirX * 0.45) * largoP;
+          const ly = py + (perpY * lado * 0.86 + dirY * 0.45) * largoP;
+          const mx = (px + lx) * 0.5 + dirX * largoP * 0.14;
+          const my = (py + ly) * 0.5 + dirY * largoP * 0.14;
+          trazarHojaCurva(c2d, px, py, lx, ly, mx, my, Math.max(2.2 * esc, largoP * 0.34), colHojaA, colHojaB);
+        }
+      }
+    };
+
+    if (idx === 0) {
+      // Celda 0: Helecho de gruta (frondas arqueadas pinnadas de verde esmeralda húmedo)
+      const nFrondas = 7;
+      for (let i = 0; i < nFrondas; i++) {
+        const f = i / (nFrondas - 1);
+        const bx = x0 + s * (0.40 + f * 0.20);
+        const lean = (f - 0.5) * s * 0.86 + (rng() - 0.5) * 14 * esc;
+        const alto = s * (0.58 + (1 - Math.abs(f - 0.5) * 1.4) * 0.30 + rng() * 0.08);
+        const tx = Math.max(x0 + 10 * esc, Math.min(x0 + s - 10 * esc, bx + lean));
+        const ty = Math.max(y0 + 12 * esc, base - alto);
+        const cx = bx + lean * 0.36;
+        const cy = base - alto * 0.72;
+        const trasera = i === 0 || i === nFrondas - 1 || i === 3;
+        dibujarFrondaHelecho(
+          ctx, bx, base, tx, ty, cx, cy,
+          (24 + rng() * 9) * esc,
+          trasera ? '#122b18' : '#1e4622',
+          trasera ? '#16381c' : '#265c28',
+          trasera ? '#346e34' : '#6cb64d'
+        );
+      }
+      // Brotes jóvenes centrales luminosos
+      for (let k = 0; k < 10; k++) {
+        const bx = x0 + s * (0.28 + (k / 9) * 0.44);
+        const alto = s * (0.20 + rng() * 0.18);
+        const lean = (k / 9 - 0.5) * s * 0.30;
+        trazarHojaCurva(ctx, bx, base, bx + lean, base - alto, bx + lean * 0.35, base - alto * 0.65, 5.2 * esc, '#1e4b22', '#8cd45e', '#c6f08c');
+      }
+    } else if (idx === 1) {
+      // Celda 1: Hierba húmeda de grieta entre piedras (briznas finas verde oliva oscuro con puntas frescas)
+      for (let i = 0; i < 18; i++) {
+        const t = i / 17;
+        const bx = x0 + s * (0.16 + t * 0.68);
+        const alto = s * (0.28 + rng() * 0.24);
+        const lean = (t - 0.5) * s * 0.44 + (rng() - 0.5) * 14 * esc;
+        trazarHojaCurva(ctx, bx, base, bx + lean, base - alto, bx + lean * 0.35, base - alto * 0.65, 6.2 * esc, '#102413', '#204422');
+      }
+      for (let i = 0; i < 30; i++) {
+        const t = (i + 0.5) / 30;
+        const bx = x0 + s * (0.14 + t * 0.72 + (rng() - 0.5) * 0.04);
+        const alto = s * (0.36 + (1 - Math.abs(t - 0.5) * 1.1) * 0.38 + rng() * 0.16);
+        const lean = (t - 0.5) * s * (0.56 + rng() * 0.22) + (rng() - 0.5) * 18 * esc;
+        const tx = Math.max(x0 + 8 * esc, Math.min(x0 + s - 8 * esc, bx + lean));
+        const ty = Math.max(y0 + 12 * esc, base - alto);
+        const cx = bx + lean * 0.32;
+        const cy = base - alto * 0.66;
+        const ancho = (4.2 + rng() * 3.0) * esc;
+        const esSeca = rng() < 0.10;
+        trazarHojaCurva(
+          ctx, bx, base, tx, ty, cx, cy, ancho,
+          esSeca ? '#454326' : (i % 2 === 0 ? '#1f4924' : '#2d622d'),
+          esSeca ? '#9a9356' : (i % 3 === 0 ? '#78bd52' : '#589c42'),
+          '#aee27c'
+        );
+      }
+    } else if (idx === 2) {
+      // Celda 2: Musgo frondoso con brotes bajos y hojillas de sombra húmeda
+      for (let i = 0; i < 36; i++) {
+        const t = (i + 0.5) / 36;
+        const bx = x0 + s * (0.10 + t * 0.80 + (rng() - 0.5) * 0.04);
+        const alto = s * (0.16 + (1 - Math.abs(t - 0.5) * 1.3) * 0.22 + rng() * 0.14);
+        const lean = (t - 0.5) * s * 0.36 + (rng() - 0.5) * 16 * esc;
+        const tx = Math.max(x0 + 8 * esc, Math.min(x0 + s - 8 * esc, bx + lean));
+        const ty = base - alto;
+        trazarHojaCurva(ctx, bx, base, tx, ty, bx + lean * 0.4, base - alto * 0.6, (6.0 + rng() * 4.5) * esc, '#153216', i % 2 === 0 ? '#4e8a35' : '#6eb046', '#a4dc6c');
+      }
+      // Hojillas redondas de ombligo de Venus / trébol de roca húmeda
+      for (let k = 0; k < 9; k++) {
+        const cx = x0 + s * (0.16 + (k / 8) * 0.68 + (rng() - 0.5) * 0.04);
+        const cy = base - s * (0.18 + rng() * 0.26);
+        trazarTalloFino(ctx, cx, base, cx + (rng() - 0.5) * 10 * esc, (base + cy) * 0.5, cx, cy, 2.2 * esc, '#1a3f1d');
+        ctx.fillStyle = k % 2 === 0 ? '#4a8d3a' : '#6ab24c';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, (7.5 + rng() * 3.5) * esc, (5.5 + rng() * 2.5) * esc, (rng() - 0.5) * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#9fd96f';
+        ctx.beginPath();
+        ctx.arc(cx - 1.5 * esc, cy - 1.0 * esc, 2.4 * esc, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Celda 3: Helecho silvestre + brotes de cueva con diminutas florecillas pálidas de humedad
+      for (let i = 0; i < 4; i++) {
+        const f = i / 3;
+        const bx = x0 + s * (0.34 + f * 0.32);
+        const lean = (f - 0.5) * s * 0.72;
+        const alto = s * (0.52 + rng() * 0.22);
+        dibujarFrondaHelecho(ctx, bx, base, bx + lean, base - alto, bx + lean * 0.35, base - alto * 0.68, 19 * esc, '#17381c', '#245428', '#62a948');
+      }
+      for (let i = 0; i < 20; i++) {
+        const t = (i + 0.5) / 20;
+        const bx = x0 + s * (0.14 + t * 0.72);
+        const alto = s * (0.34 + rng() * 0.34);
+        const lean = (t - 0.5) * s * 0.46 + (rng() - 0.5) * 14 * esc;
+        trazarHojaCurva(ctx, bx, base, bx + lean, base - alto, bx + lean * 0.35, base - alto * 0.62, 4.6 * esc, '#1b4122', '#64ad49', '#a6df78');
+      }
+      // Pequeñas flores/esporas pálidas de gruta que recogen el brillo de las antorchas
+      for (let k = 0; k < 5; k++) {
+        const fx = x0 + s * (0.24 + k * 0.13 + (rng() - 0.5) * 0.04);
+        const fy = base - s * (0.42 + rng() * 0.28);
+        trazarTalloFino(ctx, fx + (0.5 - (fx - x0) / s) * 18 * esc, base, fx, (base + fy) * 0.5, fx, fy, 2.0 * esc, '#29572b');
+        ctx.fillStyle = '#dcecd8';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 4.2 * esc, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#b4e49a';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.1 * esc, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
@@ -1262,7 +1455,7 @@
     if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, tam, tam);
 
     const cell = Math.floor(tam / 2);
-    const seedBase = tipo === 'trigo' ? 4019 : tipo === 'flores' ? 7919 : tipo === 'hierbaAlta' ? 9137 : tipo === 'bambu' ? 12457 : tipo === 'juncos' ? 15823 : 1307;
+    const seedBase = tipo === 'trigo' ? 4019 : tipo === 'flores' ? 7919 : tipo === 'hierbaAlta' ? 9137 : tipo === 'bambu' ? 12457 : tipo === 'juncos' ? 15823 : tipo === 'hierbaCueva' ? 19301 : 1307;
 
     for (let idx = 0; idx < 4; idx++) {
       const gx = idx & 1;
@@ -1278,60 +1471,79 @@
           ctx.clip();
         }
       }
-      if (tipo === 'trigo') pintarCeldaTrigo(ctx, x0, y0, cell, idx, rng);
-      else if (tipo === 'flores') pintarCeldaFlores(ctx, x0, y0, cell, idx, rng);
-      else if (tipo === 'hierbaAlta') pintarCeldaHierbaAlta(ctx, x0, y0, cell, idx, rng);
-      else if (tipo === 'bambu') pintarCeldaBambu(ctx, x0, y0, cell, idx, rng);
-      else if (tipo === 'juncos') pintarCeldaJuncos(ctx, x0, y0, cell, idx, rng);
+      if (tipo === 'trigo' || tipo === 'flores' || tipo === 'bambu' || tipo === 'juncos') {
+        const escC = cell / 256;
+        ctx.save();
+        ctx.translate(x0, y0);
+        ctx.scale(escC, escC);
+        if (tipo === 'trigo') pintarCeldaTrigo(ctx, 0, 0, 256, idx, rng);
+        else if (tipo === 'flores') pintarCeldaFlores(ctx, 0, 0, 256, idx, rng);
+        else if (tipo === 'bambu') pintarCeldaBambu(ctx, 0, 0, 256, idx, rng);
+        else pintarCeldaJuncos(ctx, 0, 0, 256, idx, rng);
+        ctx.restore();
+      } else if (tipo === 'hierbaAlta') pintarCeldaHierbaAlta(ctx, x0, y0, cell, idx, rng);
+      else if (tipo === 'hierbaCueva') pintarCeldaHierbaCueva(ctx, x0, y0, cell, idx, rng);
       else pintarCeldaHierba(ctx, x0, y0, cell, idx, rng);
       // Oclusión ambiental en la base de cada plantilla antes de dilatar bordes alfa
-      aplicarSombraBaseCelda(ctx, x0, y0, cell, tipo === 'trigo' ? 0.42 : 0.58);
+      aplicarSombraBaseCelda(ctx, x0, y0, cell, tipo === 'trigo' ? 0.42 : (tipo === 'hierbaCueva' ? 0.48 : 0.56));
       if (ctx.restore) ctx.restore();
     }
 
-    dilatarBordesAlpha(ctx, tam, tam, 6);
+    dilatarBordesAlpha(ctx, tam, tam, tam >= 1024 ? 8 : 6);
     return canvas;
   }
 
-  // Geometría en estrella de 3 planos cruzados con 2 tramos verticales para flexión orgánica al viento
+  // Geometría orgánica de 4 planos ligeramente desplazados y curvados en abanico (3 tramos verticales)
+  // Evita la silueta artificial en cruz/asterisco vista desde arriba y da volumen de mata real.
   function crearGeometriaMataAtlas(THREE, ancho, alto, maxInstancias = 1800) {
     const P = [], N = [], U = [], C = [], I = [];
-    const rBase = ancho * 0.44;
-    const rMid = ancho * 0.49;
-    const rTop = ancho * 0.55;
-    const yMid = alto * 0.50;
+    const niveles = [
+      { rad: ancho * 0.43, y: 0.00, v: 0.00, bow: 0.00, col: [0.62, 0.66, 0.58] },
+      { rad: ancho * 0.48, y: alto * 0.36, v: 0.36, bow: ancho * 0.055, col: [0.88, 0.91, 0.85] },
+      { rad: ancho * 0.53, y: alto * 0.72, v: 0.72, bow: ancho * 0.115, col: [1.00, 1.01, 0.96] },
+      { rad: ancho * 0.58, y: alto * 1.00, v: 1.00, bow: ancho * 0.165, col: [1.09, 1.09, 1.04] }
+    ];
+    // 3 planos en abanico con desplazamiento lateral + 1 plano diagonal ligeramente abierto hacia fuera
+    const planos = [
+      { ang: 0.00, off: ancho * 0.06, bowS: 1.0, tiltY: 1.00 },
+      { ang: Math.PI / 3 + 0.09, off: -ancho * 0.07, bowS: -0.95, tiltY: 0.96 },
+      { ang: (2 * Math.PI) / 3 - 0.07, off: ancho * 0.05, bowS: 0.90, tiltY: 1.04 },
+      { ang: Math.PI * 0.52, off: -ancho * 0.02, bowS: 1.35, tiltY: 0.82 }
+    ];
 
-    for (let p = 0; p < 3; p++) {
-      const ang = (p * Math.PI) / 3;
-      const ca = Math.cos(ang);
-      const sa = Math.sin(ang);
-      const baseV = p * 6;
-      const pushVert = (rad, y, u, v, cr, cg, cb) => {
-        const vx = ca * rad;
-        const vz = sa * rad;
-        const nx = vx * 0.24;
-        const ny = 0.97;
-        const nz = vz * 0.24;
-        const nl = Math.hypot(nx, ny, nz) || 1;
-        P.push(vx, y, vz);
-        N.push(nx / nl, ny / nl, nz / nl);
-        U.push(u, v);
-        C.push(cr, cg, cb);
-      };
+    for (let p = 0; p < planos.length; p++) {
+      const pl = planos[p];
+      const ca = Math.cos(pl.ang);
+      const sa = Math.sin(pl.ang);
+      // Normal del plano (perpendicular en XZ)
+      const pxN = -sa;
+      const pzN = ca;
+      const baseV = p * 8;
 
-      pushVert(-rBase, 0, 0, 0, 0.66, 0.68, 0.62);
-      pushVert(rBase, 0, 1, 0, 0.66, 0.68, 0.62);
-      pushVert(-rMid, yMid, 0, 0.5, 0.94, 0.95, 0.92);
-      pushVert(rMid, yMid, 1, 0.5, 0.94, 0.95, 0.92);
-      pushVert(-rTop, alto, 0, 1, 1.07, 1.07, 1.05);
-      pushVert(rTop, alto, 1, 1, 1.07, 1.07, 1.05);
+      for (let t = 0; t < niveles.length; t++) {
+        const nv = niveles[t];
+        const bow = nv.bow * pl.bowS;
+        const yV = nv.y * pl.tiltY;
+        for (let s = 0; s < 2; s++) {
+          const r = s === 0 ? -nv.rad : nv.rad;
+          const vx = ca * r + pxN * (pl.off + bow);
+          const vz = sa * r + pzN * (pl.off + bow);
+          // Normal hemisférica suave apuntando mayormente hacia el cielo para luz uniforme sin costuras
+          const nx = vx * 0.28 + pxN * 0.10;
+          const ny = 0.95;
+          const nz = vz * 0.28 + pzN * 0.10;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          P.push(vx, yV, vz);
+          N.push(nx / nl, ny / nl, nz / nl);
+          U.push(s, nv.v);
+          C.push(nv.col[0], nv.col[1], nv.col[2]);
+        }
+      }
 
-      I.push(
-        baseV + 0, baseV + 1, baseV + 2,
-        baseV + 1, baseV + 3, baseV + 2,
-        baseV + 2, baseV + 3, baseV + 4,
-        baseV + 3, baseV + 5, baseV + 4
-      );
+      for (let t = 0; t < 3; t++) {
+        const b = baseV + t * 2;
+        I.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
     }
 
     const geo = new THREE.BufferGeometry();
@@ -1428,6 +1640,433 @@
     return geo;
   }
 
+  // ---------------------------------------------------------------------------
+  // GEOMETRÍA 3D VOLUMÉTRICA EN GRUPOS DE MATAS (briznas curvas reales, sin cartas planas ni alphaTest)
+  // Cada instancia une 3–5 sub-matas agrupadas orgánicamente con briznas 3D arqueadas, hojas de helecho o flores 3D.
+  // ---------------------------------------------------------------------------
+  function _empujarBrizna3D(P, N, U, C, B, I, cfg) {
+    const {
+      bx, bz, ang, largo, ancho, curva, giroLat,
+      segs, colBase, colMed, colPunta, fase, yBase = 0
+    } = cfg;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    // Vector lateral perpendicular a la dirección en la que se arquea la brizna
+    const px = -sa, pz = ca;
+    const baseV = P.length / 3;
+    const nSeg = segs || 3;
+
+    // Interpolar color raíz -> centro -> punta
+    const colorEn = (t) => {
+      if (t < 0.45) {
+        const u = t / 0.45;
+        return [
+          colBase[0] + (colMed[0] - colBase[0]) * u,
+          colBase[1] + (colMed[1] - colBase[1]) * u,
+          colBase[2] + (colMed[2] - colBase[2]) * u
+        ];
+      }
+      const u = (t - 0.45) / 0.55;
+      return [
+        colMed[0] + (colPunta[0] - colMed[0]) * u,
+        colMed[1] + (colPunta[1] - colMed[1]) * u,
+        colMed[2] + (colPunta[2] - colMed[2]) * u
+      ];
+    };
+
+    for (let s = 0; s < nSeg; s++) {
+      const t = s / nSeg;
+      const t2 = t * t;
+      // Arco parabólico natural: vertical al nacer, cae suavemente hacia la punta
+      const y = yBase + largo * (t - curva * 0.22 * t2 * t);
+      const avance = largo * curva * t2;
+      const lat = largo * giroLat * t2;
+      const cx = bx + ca * avance + px * lat;
+      const cz = bz + sa * avance + pz * lat;
+      // Estrechamiento orgánico hacia la punta
+      const halfW = ancho * 0.5 * Math.pow(1 - t * 0.86, 0.85);
+      // Pequeño pliegue en V para dar relieve 3D a la luz desde cualquier ángulo
+      const pliegue = halfW * 0.24;
+      const col = colorEn(t);
+
+      // Normal hemisférica suave mezclada con la inclinación de la brizna
+      const nxC = ca * (0.28 + t * 0.26);
+      const nyC = 0.92 - t * 0.16;
+      const nzC = sa * (0.28 + t * 0.26);
+
+      for (let lado = -1; lado <= 1; lado += 2) {
+        const vx = cx + px * (lado * halfW) - ca * pliegue;
+        const vz = cz + pz * (lado * halfW) - sa * pliegue;
+        const nx = nxC + px * (lado * 0.22);
+        const ny = nyC;
+        const nz = nzC + pz * (lado * 0.22);
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        P.push(vx, y, vz);
+        N.push(nx / nl, ny / nl, nz / nl);
+        U.push(lado < 0 ? 0 : 1, t);
+        C.push(col[0], col[1], col[2]);
+        B.push(t, fase);
+      }
+    }
+
+    // Vértice único en la punta afilada de la brizna
+    const yTip = yBase + largo * (1 - curva * 0.22);
+    const xTip = bx + ca * (largo * curva) + px * (largo * giroLat);
+    const zTip = bz + sa * (largo * curva) + pz * (largo * giroLat);
+    const nxT = ca * 0.45, nyT = 0.84, nzT = sa * 0.45;
+    const nlT = Math.hypot(nxT, nyT, nzT) || 1;
+    P.push(xTip, yTip, zTip);
+    N.push(nxT / nlT, nyT / nlT, nzT / nlT);
+    U.push(0.5, 1.0);
+    C.push(colPunta[0], colPunta[1], colPunta[2]);
+    B.push(1.0, fase);
+
+    for (let s = 0; s < nSeg - 1; s++) {
+      const r0 = baseV + s * 2;
+      const r1 = r0 + 2;
+      I.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
+    }
+    const rLast = baseV + (nSeg - 1) * 2;
+    const tipIdx = baseV + nSeg * 2;
+    I.push(rLast, rLast + 1, tipIdx);
+  }
+
+  function _finalizarGeoGrupo3D(THREE, P, N, U, C, B, I, maxInstancias) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    geo.setAttribute('aBlade', new THREE.Float32BufferAttribute(B, 2));
+    geo.setIndex(I);
+    geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(maxInstancias * 2), 2));
+    geo.computeBoundingSphere();
+    return geo;
+  }
+
+  // Grupo orgánico de 4–5 matas de hierba 3D unidas (briznas curvas reales, brotes bajos y espigas secas)
+  function crearGeometriaGrupoBriznas3D(THREE, ancho, alto, maxInstancias = 1800, opts = {}) {
+    const P = [], N = [], U = [], C = [], B = [], I = [];
+    const esLejana = !!opts.esLejana;
+    const esAlta = !!opts.esAlta;
+    const esCamino = !!opts.esCamino;
+    const rng = makeRng(esAlta ? 3319 : (esCamino ? 5171 : (esLejana ? 8821 : 1747)));
+
+    // Sub-matas unidas dentro del mismo grupo orgánico (núcleo central + satélites irregulares)
+    const subMatas = esLejana
+      ? [
+          { cx: 0.00, cz: 0.00, r: ancho * 0.16, hMul: 1.04, n: 5 },
+          { cx: ancho * 0.34, cz: ancho * 0.18, r: ancho * 0.14, hMul: 0.90, n: 4 },
+          { cx: -ancho * 0.30, cz: ancho * 0.24, r: ancho * 0.14, hMul: 0.86, n: 3 },
+          { cx: -ancho * 0.08, cz: -ancho * 0.34, r: ancho * 0.14, hMul: 0.92, n: 4 }
+        ]
+      : esCamino
+        ? [
+            { cx: 0.00, cz: 0.00, r: ancho * 0.14, hMul: 1.00, n: 6 },
+            { cx: ancho * 0.28, cz: ancho * 0.12, r: ancho * 0.12, hMul: 0.78, n: 5 },
+            { cx: -ancho * 0.24, cz: -ancho * 0.16, r: ancho * 0.12, hMul: 0.72, n: 4 }
+          ]
+        : [
+            { cx: 0.00, cz: 0.00, r: ancho * 0.13, hMul: 1.08, n: esAlta ? 9 : 8 },
+            { cx: ancho * 0.30, cz: ancho * 0.14, r: ancho * 0.11, hMul: 0.92, n: esAlta ? 7 : 6 },
+            { cx: -ancho * 0.27, cz: ancho * 0.20, r: ancho * 0.11, hMul: 0.86, n: esAlta ? 6 : 6 },
+            { cx: -ancho * 0.14, cz: -ancho * 0.29, r: ancho * 0.11, hMul: 0.96, n: esAlta ? 6 : 5 },
+            { cx: ancho * 0.21, cz: -ancho * 0.24, r: ancho * 0.10, hMul: 0.74, n: 4 }
+          ];
+
+    const segsMain = esLejana ? 2 : (esAlta ? 3 : 3);
+
+    for (let m = 0; m < subMatas.length; m++) {
+      const sm = subMatas[m];
+      for (let i = 0; i < sm.n; i++) {
+        const angBase = (i / sm.n) * Math.PI * 2 + (rng() - 0.5) * 0.65 + m * 1.13;
+        const distR = sm.r * Math.pow(rng(), 0.58);
+        const bx = sm.cx + Math.cos(angBase) * distR;
+        const bz = sm.cz + Math.sin(angBase) * distR;
+        const esBroteBajo = !esLejana && i >= sm.n - 2 && rng() < 0.65;
+        const esSeca = rng() < (esAlta ? 0.16 : 0.11);
+        const esTierna = !esSeca && rng() < 0.28;
+
+        const hVar = esBroteBajo ? (0.42 + rng() * 0.28) : (0.68 + rng() * 0.44);
+        const largo = alto * sm.hMul * hVar;
+        const anchoB = (esLejana ? 0.115 : (esAlta ? 0.064 : 0.056)) * (0.76 + rng() * 0.52) * (esBroteBajo ? 1.15 : 1.0);
+        const curva = (esAlta ? 0.34 : 0.30) + rng() * (esAlta ? 0.44 : 0.36);
+        const giroLat = (rng() - 0.5) * 0.22;
+        const bri = 0.84 + rng() * 0.28;
+
+        let colBase, colMed, colPunta;
+        if (esSeca) {
+          colBase = [0.24 * bri, 0.24 * bri, 0.10 * bri];
+          colMed = [0.54 * bri, 0.49 * bri, 0.21 * bri];
+          colPunta = [0.80 * bri, 0.73 * bri, 0.36 * bri];
+        } else if (esTierna) {
+          colBase = [0.16 * bri, 0.31 * bri, 0.09 * bri];
+          colMed = [0.37 * bri, 0.63 * bri, 0.17 * bri];
+          colPunta = [0.68 * bri, 0.86 * bri, 0.29 * bri];
+        } else {
+          colBase = [0.13 * bri, 0.25 * bri, 0.08 * bri];
+          colMed = [0.28 * bri, 0.52 * bri, 0.15 * bri];
+          colPunta = [0.55 * bri, 0.75 * bri, 0.24 * bri];
+        }
+
+        _empujarBrizna3D(P, N, U, C, B, I, {
+          bx, bz, ang: angBase, largo, ancho: anchoB, curva, giroLat,
+          segs: esBroteBajo ? 2 : segsMain,
+          colBase, colMed, colPunta,
+          fase: rng() * Math.PI * 2
+        });
+      }
+    }
+
+    return _finalizarGeoGrupo3D(THREE, P, N, U, C, B, I, maxInstancias);
+  }
+
+  // Grupo 3D de flores silvestres: base de matas de hierba 3D + tallos curvos + corolas de pétalos 3D
+  function crearGeometriaGrupoFlores3D(THREE, ancho, alto, maxInstancias = 1200, opts = {}) {
+    const P = [], N = [], U = [], C = [], B = [], I = [];
+    const esLejana = !!opts.esLejana;
+    const rng = makeRng(esLejana ? 9431 : 6143);
+
+    // 1) Base agrupada de hierba 3D para anclar las flores al prado
+    const subMatas = esLejana
+      ? [
+          { cx: 0, cz: 0, r: ancho * 0.16, hMul: 0.78, n: 4 },
+          { cx: ancho * 0.28, cz: ancho * 0.18, r: ancho * 0.14, hMul: 0.72, n: 3 },
+          { cx: -ancho * 0.26, cz: -ancho * 0.18, r: ancho * 0.14, hMul: 0.74, n: 3 }
+        ]
+      : [
+          { cx: 0.00, cz: 0.00, r: ancho * 0.14, hMul: 0.80, n: 7 },
+          { cx: ancho * 0.28, cz: ancho * 0.16, r: ancho * 0.12, hMul: 0.72, n: 5 },
+          { cx: -ancho * 0.26, cz: -ancho * 0.14, r: ancho * 0.12, hMul: 0.70, n: 5 }
+        ];
+
+    for (let m = 0; m < subMatas.length; m++) {
+      const sm = subMatas[m];
+      for (let i = 0; i < sm.n; i++) {
+        const ang = (i / sm.n) * Math.PI * 2 + (rng() - 0.5) * 0.6 + m * 1.4;
+        const r = sm.r * Math.pow(rng(), 0.6);
+        const bri = 0.85 + rng() * 0.22;
+        _empujarBrizna3D(P, N, U, C, B, I, {
+          bx: sm.cx + Math.cos(ang) * r,
+          bz: sm.cz + Math.sin(ang) * r,
+          ang,
+          largo: alto * sm.hMul * (0.64 + rng() * 0.36),
+          ancho: (esLejana ? 0.095 : 0.052) * (0.82 + rng() * 0.4),
+          curva: 0.26 + rng() * 0.34,
+          giroLat: (rng() - 0.5) * 0.18,
+          segs: 2,
+          colBase: [0.13 * bri, 0.27 * bri, 0.09 * bri],
+          colMed: [0.27 * bri, 0.52 * bri, 0.16 * bri],
+          colPunta: [0.50 * bri, 0.72 * bri, 0.23 * bri],
+          fase: rng() * Math.PI * 2
+        });
+      }
+    }
+
+    // 2) Ramillete de flores silvestres 3D (margaritas blancas, amapolas, botones de oro y campanillas)
+    const paletasFlor = [
+      { pet: [0.97, 0.96, 0.92], cen: [0.96, 0.74, 0.12] }, // margarita blanca
+      { pet: [0.96, 0.80, 0.18], cen: [0.72, 0.40, 0.06] }, // botón de oro
+      { pet: [0.88, 0.20, 0.22], cen: [0.16, 0.10, 0.08] }, // amapola roja
+      { pet: [0.66, 0.52, 0.96], cen: [0.94, 0.84, 0.34] }, // lavanda / campanilla
+      { pet: [0.98, 0.72, 0.84], cen: [0.95, 0.82, 0.24] }  // flor silvestre rosada
+    ];
+    const nFlores = esLejana ? 4 : 8;
+    for (let f = 0; f < nFlores; f++) {
+      const angPos = (f / nFlores) * Math.PI * 2 + (rng() - 0.5) * 0.45;
+      const radPos = ancho * (f < 2 ? 0.12 : (0.20 + rng() * 0.22));
+      const fx0 = Math.cos(angPos) * radPos;
+      const fz0 = Math.sin(angPos) * radPos;
+      const hFlor = alto * (0.72 + rng() * 0.38);
+      const lean = 0.16 + rng() * 0.22;
+      const faseF = rng() * Math.PI * 2;
+
+      // Tallo 3D esbelto
+      _empujarBrizna3D(P, N, U, C, B, I, {
+        bx: fx0, bz: fz0, ang: angPos, largo: hFlor, ancho: esLejana ? 0.042 : 0.028,
+        curva: lean, giroLat: (rng() - 0.5) * 0.08, segs: 2,
+        colBase: [0.14, 0.30, 0.10], colMed: [0.24, 0.48, 0.16], colPunta: [0.34, 0.58, 0.20],
+        fase: faseF
+      });
+
+      // Cabeza floral 3D en la punta del tallo (corola abierta de 5 pétalos en copa + botón central)
+      const cx = fx0 + Math.cos(angPos) * (hFlor * lean);
+      const cz = fz0 + Math.sin(angPos) * (hFlor * lean);
+      const cy = hFlor * (1 - lean * 0.22) + 0.008;
+      const pal = paletasFlor[(f + (rng() < 0.3 ? 1 : 0)) % paletasFlor.length];
+      const rPet = (esLejana ? 0.125 : 0.068) * (0.82 + rng() * 0.48);
+      const nPet = esLejana ? 4 : 5;
+      const baseCen = P.length / 3;
+
+      // Botón central elevado
+      P.push(cx, cy + rPet * 0.20, cz);
+      N.push(0, 1, 0);
+      U.push(0.5, 1.0);
+      C.push(pal.cen[0], pal.cen[1], pal.cen[2]);
+      B.push(1.0, faseF);
+
+      for (let k = 0; k < nPet; k++) {
+        const aP = (k / nPet) * Math.PI * 2 + faseF;
+        const aL = aP - 0.36, aR = aP + 0.36;
+        const vL = P.length / 3;
+        const rMid = rPet * 0.56;
+        // Borde izquierdo del pétalo
+        P.push(cx + Math.cos(aL) * rMid, cy + rPet * 0.06, cz + Math.sin(aL) * rMid);
+        N.push(Math.cos(aL) * 0.25, 0.95, Math.sin(aL) * 0.25);
+        U.push(0.2, 1.0);
+        C.push(pal.pet[0] * 0.92, pal.pet[1] * 0.92, pal.pet[2] * 0.92);
+        B.push(1.0, faseF);
+
+        // Punta exterior ligeramente levantada en copa
+        P.push(cx + Math.cos(aP) * rPet, cy + rPet * 0.18, cz + Math.sin(aP) * rPet);
+        N.push(Math.cos(aP) * 0.32, 0.93, Math.sin(aP) * 0.32);
+        U.push(0.5, 1.0);
+        C.push(pal.pet[0], pal.pet[1], pal.pet[2]);
+        B.push(1.0, faseF);
+
+        // Borde derecho del pétalo
+        P.push(cx + Math.cos(aR) * rMid, cy + rPet * 0.06, cz + Math.sin(aR) * rMid);
+        N.push(Math.cos(aR) * 0.25, 0.95, Math.sin(aR) * 0.25);
+        U.push(0.8, 1.0);
+        C.push(pal.pet[0] * 0.92, pal.pet[1] * 0.92, pal.pet[2] * 0.92);
+        B.push(1.0, faseF);
+
+        I.push(baseCen, vL, vL + 1, baseCen, vL + 1, vL + 2);
+      }
+    }
+
+    return _finalizarGeoGrupo3D(THREE, P, N, U, C, B, I, maxInstancias);
+  }
+
+  // Grupo 3D de flora subterránea para cuevas: helechos pinnados 3D + matas de grieta + cojines de musgo 3D
+  function crearGeometriaGrupoFloraCueva3D(THREE, ancho, alto, maxInstancias = 420) {
+    const P = [], N = [], U = [], C = [], B = [], I = [];
+    const rng = makeRng(19307);
+
+    // 1) Cojines bajos de musgo aterciopelado abrazando el pie del grupo
+    const musgos = [
+      { cx: 0.0, cz: 0.0, rx: ancho * 0.26, rz: ancho * 0.24, h: alto * 0.14 },
+      { cx: ancho * 0.24, cz: ancho * 0.16, rx: ancho * 0.18, rz: ancho * 0.16, h: alto * 0.11 },
+      { cx: -ancho * 0.22, cz: -ancho * 0.14, rx: ancho * 0.19, rz: ancho * 0.15, h: alto * 0.10 }
+    ];
+    for (let m = 0; m < musgos.length; m++) {
+      const mg = musgos[m];
+      const segs = 7;
+      const topIdx = P.length / 3;
+      const faseM = rng() * Math.PI * 2;
+      P.push(mg.cx, mg.h, mg.cz);
+      N.push(0, 1, 0);
+      U.push(0.5, 0.25);
+      C.push(0.30, 0.56, 0.22);
+      B.push(0.08, faseM);
+      for (let k = 0; k < segs; k++) {
+        const a = (k / segs) * Math.PI * 2;
+        const j = 0.85 + rng() * 0.30;
+        const vx = mg.cx + Math.cos(a) * mg.rx * j;
+        const vz = mg.cz + Math.sin(a) * mg.rz * j;
+        P.push(vx, 0.0, vz);
+        N.push(Math.cos(a) * 0.5, 0.86, Math.sin(a) * 0.5);
+        U.push(0.5, 0.0);
+        C.push(0.11, 0.24, 0.10);
+        B.push(0.0, faseM);
+      }
+      for (let k = 0; k < segs; k++) {
+        I.push(topIdx, topIdx + 1 + k, topIdx + 1 + ((k + 1) % segs));
+      }
+    }
+
+    // 2) Roseta de 7 frondas de helecho 3D arqueadas con pares de pinnas en ángulo real
+    const nFrondas = 7;
+    for (let f = 0; f < nFrondas; f++) {
+      const ang = (f / nFrondas) * Math.PI * 2 + (rng() - 0.5) * 0.28;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const px = -sa, pz = ca;
+      const largoF = alto * (0.76 + (f % 2 === 0 ? 0.28 : 0.06) + rng() * 0.14);
+      const curvaF = 0.58 + rng() * 0.26;
+      const faseF = rng() * Math.PI * 2;
+      const bri = 0.84 + rng() * 0.26;
+
+      // Raquis central arqueado
+      _empujarBrizna3D(P, N, U, C, B, I, {
+        bx: ca * 0.04, bz: sa * 0.04, ang, largo: largoF, ancho: 0.032,
+        curva: curvaF, giroLat: (rng() - 0.5) * 0.08, segs: 3,
+        colBase: [0.10 * bri, 0.24 * bri, 0.12 * bri],
+        colMed: [0.18 * bri, 0.42 * bri, 0.19 * bri],
+        colPunta: [0.36 * bri, 0.64 * bri, 0.27 * bri],
+        fase: faseF
+      });
+
+      // 5 pares de pinnas 3D a lo largo de la fronda
+      const pares = 5;
+      for (let p = 1; p <= pares; p++) {
+        const u = 0.20 + (p / (pares + 1)) * 0.68;
+        const u2 = u * u;
+        const rx = ca * (0.04 + largoF * curvaF * u2);
+        const rz = sa * (0.04 + largoF * curvaF * u2);
+        const ry = largoF * (u - curvaF * 0.22 * u2 * u);
+        const perfil = Math.sin(u * Math.PI) * (1.0 - u * 0.18);
+        const pinL = ancho * (0.19 + rng() * 0.04) * perfil;
+        const pinW = pinL * 0.36;
+
+        for (const lado of [-1, 1]) {
+          const dx = px * lado * 0.88 + ca * 0.46;
+          const dz = pz * lado * 0.88 + sa * 0.46;
+          const baseIdx = P.length / 3;
+          // Base unida al raquis
+          P.push(rx - ca * pinW * 0.45, ry, rz - sa * pinW * 0.45);
+          N.push(ca * 0.18, 0.96, sa * 0.18);
+          U.push(0, u);
+          C.push(0.15 * bri, 0.36 * bri, 0.16 * bri);
+          B.push(u, faseF);
+
+          P.push(rx + ca * pinW * 0.55, ry + 0.012, rz + sa * pinW * 0.55);
+          N.push(ca * 0.18, 0.96, sa * 0.18);
+          U.push(1, u);
+          C.push(0.19 * bri, 0.44 * bri, 0.19 * bri);
+          B.push(u, faseF);
+
+          // Punta de la pinna cayendo levemente
+          P.push(rx + dx * pinL, ry - pinL * 0.16, rz + dz * pinL);
+          N.push(dx * 0.32, 0.92, dz * 0.32);
+          U.push(0.5, Math.min(1, u + 0.1));
+          C.push(0.42 * bri, 0.72 * bri, 0.30 * bri);
+          B.push(Math.min(1, u + 0.08), faseF);
+
+          I.push(baseIdx, baseIdx + 1, baseIdx + 2);
+        }
+      }
+    }
+
+    // 3) 2 sub-matas satélite de hierba húmeda de grieta unidas al grupo
+    const sat = [
+      { cx: ancho * 0.25, cz: ancho * 0.15, n: 6, hMul: 0.78 },
+      { cx: -ancho * 0.24, cz: -ancho * 0.16, n: 6, hMul: 0.72 }
+    ];
+    for (let s = 0; s < sat.length; s++) {
+      const st = sat[s];
+      for (let i = 0; i < st.n; i++) {
+        const a = (i / st.n) * Math.PI * 2 + rng() * 0.6;
+        const r = ancho * 0.09 * rng();
+        const bri = 0.80 + rng() * 0.24;
+        _empujarBrizna3D(P, N, U, C, B, I, {
+          bx: st.cx + Math.cos(a) * r,
+          bz: st.cz + Math.sin(a) * r,
+          ang: a,
+          largo: alto * st.hMul * (0.55 + rng() * 0.45),
+          ancho: 0.044 * (0.8 + rng() * 0.4),
+          curva: 0.28 + rng() * 0.35,
+          giroLat: (rng() - 0.5) * 0.16,
+          segs: 2,
+          colBase: [0.10 * bri, 0.22 * bri, 0.11 * bri],
+          colMed: [0.21 * bri, 0.45 * bri, 0.20 * bri],
+          colPunta: [0.44 * bri, 0.70 * bri, 0.30 * bri],
+          fase: rng() * Math.PI * 2
+        });
+      }
+    }
+
+    return _finalizarGeoGrupo3D(THREE, P, N, U, C, B, I, maxInstancias);
+  }
+
   function crearTexturaAtlas(THREE, tipo, renderer, tam = 512) {
     const canvas = crearAtlasCanvas(tipo, tam);
     let tex;
@@ -1446,47 +2085,75 @@
     const maxAniso = renderer && renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === 'function'
       ? renderer.capabilities.getMaxAnisotropy()
       : 1;
-    tex.anisotropy = Math.max(1, Math.min(4, maxAniso));
+    tex.anisotropy = Math.max(1, Math.min(8, maxAniso));
     tex.needsUpdate = true;
     return tex;
   }
 
   function crearCapaPradera(THREE, tipo, maxInstancias, terrainU = {}, renderer = null, opts = {}) {
-    const meta = ATLAS_META[tipo] || ATLAS_ALTOS_META[tipo] || (tipo === 'camino' ? CAMINO_HIERBA_META : ATLAS_META.hierba);
+    const meta = ATLAS_META[tipo]
+      || ATLAS_ALTOS_META[tipo]
+      || (tipo === 'camino' ? CAMINO_HIERBA_META : (tipo === 'hierbaCueva' ? HIERBA_CUEVA_META : ATLAS_META.hierba));
     const esLejana = !!(opts && opts.esLejana);
-    const tex = (opts && opts.texCompartida) ? opts.texCompartida : crearTexturaAtlas(THREE, meta.id === 'camino' ? 'hierba' : meta.id, renderer, meta.tam);
+    const sinFadeDistancia = !!(opts && opts.sinFadeDistancia);
+    // Hierba, hierba alta, hierba de camino, flores y flora de cueva usan grupos de briznas 3D reales (sin planos recortados)
+    const esGeo3D = meta.id === 'hierba' || meta.id === 'hierbaAlta' || meta.id === 'camino' || meta.id === 'flores' || meta.id === 'hierbaCueva';
+
+    let tex = null;
     let geo;
-    if ((meta.id === 'bambu' || meta.id === 'juncos') && !esLejana) {
-      geo = crearGeometriaBambuTupido(THREE, meta.anchoBase, meta.altoBase, maxInstancias);
-    } else if (esLejana) {
-      geo = crearGeometriaMataLejana(THREE, meta.anchoBase * 1.85, meta.altoBase * 1.15, maxInstancias);
-    } else if (meta.id === 'camino') {
-      geo = crearGeometriaMataLejana(THREE, meta.anchoBase, meta.altoBase, maxInstancias);
+    if (esGeo3D) {
+      if (meta.id === 'hierbaCueva') {
+        geo = crearGeometriaGrupoFloraCueva3D(THREE, meta.anchoBase * 1.15, meta.altoBase * 1.12, maxInstancias);
+      } else if (meta.id === 'flores') {
+        geo = crearGeometriaGrupoFlores3D(THREE, meta.anchoBase * (esLejana ? 1.55 : 1.16), meta.altoBase * (esLejana ? 1.12 : 1.08), maxInstancias, { esLejana });
+      } else {
+        const wMul = esLejana ? 1.65 : (meta.id === 'camino' ? 1.12 : 1.24);
+        const hMul = esLejana ? 1.14 : (meta.id === 'hierbaAlta' ? 1.06 : 1.08);
+        geo = crearGeometriaGrupoBriznas3D(THREE, meta.anchoBase * wMul, meta.altoBase * hMul, maxInstancias, {
+          esLejana,
+          esAlta: meta.id === 'hierbaAlta',
+          esCamino: meta.id === 'camino'
+        });
+      }
     } else {
-      geo = crearGeometriaMataAtlas(THREE, meta.anchoBase, meta.altoBase, maxInstancias);
+      tex = (opts && opts.texCompartida) ? opts.texCompartida : crearTexturaAtlas(THREE, meta.id, renderer, meta.tam);
+      if ((meta.id === 'bambu' || meta.id === 'juncos') && !esLejana) {
+        geo = crearGeometriaBambuTupido(THREE, meta.anchoBase, meta.altoBase, maxInstancias);
+      } else if (esLejana) {
+        geo = crearGeometriaMataLejana(THREE, meta.anchoBase * 1.85, meta.altoBase * 1.15, maxInstancias);
+      } else {
+        geo = crearGeometriaMataAtlas(THREE, meta.anchoBase, meta.altoBase, maxInstancias);
+      }
     }
-    const alphaTest = opts.alphaTest != null ? opts.alphaTest : (esLejana ? 0.30 : (meta.id === 'bambu' || meta.id === 'juncos' ? 0.32 : 0.34));
-    const mat = new THREE.MeshLambertMaterial({
-      map: tex,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-      alphaTest
-    });
+
+    const alphaTest = opts.alphaTest != null ? opts.alphaTest : (esLejana ? 0.28 : (meta.id === 'bambu' || meta.id === 'juncos' ? 0.30 : 0.30));
+    const mat = esGeo3D
+      ? new THREE.MeshLambertMaterial({
+          vertexColors: true,
+          side: THREE.DoubleSide
+        })
+      : new THREE.MeshLambertMaterial({
+          map: tex,
+          vertexColors: true,
+          side: THREE.DoubleSide,
+          alphaTest
+        });
 
     const altoUniform = esLejana ? meta.altoBase * 1.15 : meta.altoBase;
-    const swayUniform = esLejana ? meta.swayAmp * 1.15 : meta.swayAmp;
-    const pushAmp = (opts && opts.pushAmp != null) ? opts.pushAmp : (meta.pushAmp || 0.22);
+    const swayUniform = opts.swayAmp != null ? opts.swayAmp : (esLejana ? meta.swayAmp * 1.15 : meta.swayAmp);
+    const pushAmp = (opts && opts.pushAmp != null) ? opts.pushAmp : (meta.pushAmp || 0.24);
     const uTime = terrainU.uTime || { value: 0 };
     const uHeroXZ = terrainU.uHeroXZ || { value: new THREE.Vector2(0, 0) };
     const uSwayAmp = { value: swayUniform };
     const uSwayFreq = { value: meta.swayFreq };
     const uAltoBase = { value: altoUniform };
-    const uFadeInStart = { value: opts.fadeInStart != null ? opts.fadeInStart : -2.0 };
-    const uFadeInEnd = { value: opts.fadeInEnd != null ? opts.fadeInEnd : -1.0 };
-    const uFadeStart = { value: opts.fadeStart != null ? opts.fadeStart : (esLejana ? 72.0 : 25.5) };
-    const uFadeEnd = { value: opts.fadeEnd != null ? opts.fadeEnd : (esLejana ? 92.0 : 36.0) };
+    const uFadeInStart = { value: sinFadeDistancia ? -10.0 : (opts.fadeInStart != null ? opts.fadeInStart : -2.0) };
+    const uFadeInEnd = { value: sinFadeDistancia ? -9.0 : (opts.fadeInEnd != null ? opts.fadeInEnd : -1.0) };
+    const uFadeStart = { value: sinFadeDistancia ? 99990.0 : (opts.fadeStart != null ? opts.fadeStart : (esLejana ? 72.0 : 25.5)) };
+    const uFadeEnd = { value: sinFadeDistancia ? 99999.0 : (opts.fadeEnd != null ? opts.fadeEnd : (esLejana ? 92.0 : 36.0)) };
     const uNubesSombra = terrainU.uNubesSombra || { value: 0 };
     const uEstiloZelda = terrainU.uEstiloZelda || { value: 0 };
+    const esCueva = meta.id === 'hierbaCueva';
 
     const bloqueDesplazamientoViento = [
       '#ifdef USE_INSTANCING',
@@ -1495,20 +2162,29 @@
       'vec4 wPosG = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
       '#endif',
       'float dHeroG = length(wPosG.xz - uHeroXZ);',
-      'float inF = smoothstep(uFadeInStart, uFadeInEnd, dHeroG);',
-      'float edgeF = inF * (1.0 - smoothstep(uFadeStart, uFadeEnd, dHeroG));',
+      sinFadeDistancia
+        ? 'float edgeF = 1.0;'
+        : 'float inF = smoothstep(uFadeInStart, uFadeInEnd, dHeroG);\nfloat edgeF = inF * (1.0 - smoothstep(uFadeStart, uFadeEnd, dHeroG));',
       'transformed.y *= edgeF;',
-      'transformed.xz *= (0.45 + 0.55 * edgeF);',
-      'float hFlex = clamp(position.y / max(0.05, uAltoBase), 0.0, 1.0);',
+      'transformed.xz *= (0.48 + 0.52 * edgeF);',
+      esGeo3D
+        ? 'float hFlex = clamp(aBlade.x, 0.0, 1.0);\nfloat faseBrizna = aBlade.y;'
+        : 'float hFlex = clamp(position.y / max(0.05, uAltoBase), 0.0, 1.0);\nfloat faseBrizna = 0.0;',
       'float bend = hFlex * hFlex * edgeF;',
-      'float ola = sin(uTime * uSwayFreq - wPosG.x * 0.24 - wPosG.z * 0.19);',
-      'float rafaga = cos(uTime * (uSwayFreq * 1.47) + wPosG.x * 0.61 - wPosG.z * 0.47) * 0.35;',
-      'vec2 worldShift = vec2(0.84, 0.54) * ((ola + rafaga) * uSwayAmp * bend);',
-      esLejana ? '' : [
+      'float faseInst = fract(sin(dot(wPosG.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831;',
+      'float ola = sin(uTime * uSwayFreq - wPosG.x * 0.21 - wPosG.z * 0.16);',
+      'float rafaga = cos(uTime * (uSwayFreq * 1.52) + wPosG.x * 0.54 - wPosG.z * 0.43 + faseInst * 0.25 + faseBrizna * 0.18) * 0.36;',
+      'float trino = sin(uTime * (uSwayFreq * 2.85) + faseInst + faseBrizna) * 0.18;',
+      'float vientoTotal = ola + rafaga + trino;',
+      'vec2 worldShift = vec2(0.84, 0.54) * (vientoTotal * uSwayAmp * bend);',
+      'worldShift += vec2(-0.54, 0.84) * (rafaga * uSwayAmp * 0.42 * bend);',
+      (esLejana || sinFadeDistancia) ? '' : [
         'vec2 toG = wPosG.xz - uHeroXZ;',
-        `float pushH = (1.0 - smoothstep(0.20, 1.15, dHeroG)) * ${Number(pushAmp).toFixed(3)} * bend;`,
+        `float pushH = (1.0 - smoothstep(0.22, 1.35, dHeroG)) * ${Number(pushAmp).toFixed(3)} * bend;`,
         'worldShift += (toG / max(dHeroG, 0.001)) * pushH;'
       ].join('\n'),
+      // Al inclinarse las briznas describen un arco real bajando ligeramente la punta
+      'transformed.y -= min(uAltoBase * 0.24, length(worldShift) * 0.26 * hFlex);',
       '#ifdef USE_INSTANCING',
       'vec2 c0 = instanceMatrix[0].xz;',
       'vec2 c2 = instanceMatrix[2].xz;',
@@ -1525,7 +2201,7 @@
     mat.userData = Object.assign(mat.userData || {}, {
       fadeUniforms: { uFadeInStart, uFadeInEnd, uFadeStart, uFadeEnd }
     });
-    mat.customProgramCacheKey = () => 'pradera-atlas-v4-' + meta.id + (esLejana ? '-far' : '-near');
+    mat.customProgramCacheKey = () => (esGeo3D ? 'pradera-3d-v6-' : 'pradera-atlas-v5-') + meta.id + (esLejana ? '-far' : '-near') + (sinFadeDistancia ? '-nofade' : '');
     mat.onBeforeCompile = shader => {
       shader.uniforms.uTime = uTime;
       shader.uniforms.uHeroXZ = uHeroXZ;
@@ -1552,12 +2228,13 @@
           'uniform float uFadeStart;',
           'uniform float uFadeEnd;',
           'uniform float uNubesSombra;',
-          'attribute vec2 aCell;',
+          esGeo3D ? 'attribute vec2 aBlade;' : 'attribute vec2 aCell;',
           'varying float vNubeSombra;',
           'varying float vAlturaNorm;',
+          'varying float vOlaViento;',
           'float praderaRuido(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453); float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453); float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }'
         ].join('\n'))
-        .replace('#include <uv_vertex>', [
+        .replace('#include <uv_vertex>', esGeo3D ? '#include <uv_vertex>' : [
           '#include <uv_vertex>',
           '#ifdef USE_MAP',
           '\tvMapUv = aCell * 0.5 + vec2(0.008) + vMapUv * 0.484;',
@@ -1567,6 +2244,7 @@
           '#include <begin_vertex>',
           bloqueDesplazamientoViento,
           'vAlturaNorm = hFlex;',
+          'vOlaViento = clamp(ola * 0.5 + 0.5, 0.0, 1.0);',
           'float pN1 = praderaRuido(wPosG.xz * 0.0036 + vec2(uTime * 0.016, uTime * 0.009));',
           'float pN2 = praderaRuido(wPosG.xz * 0.0085 - vec2(uTime * 0.011, -uTime * 0.007));',
           'vNubeSombra = smoothstep(0.46, 0.78, pN1 * 0.72 + pN2 * 0.28) * uNubesSombra;'
@@ -1577,12 +2255,18 @@
           '#include <common>',
           'uniform float uEstiloZelda;',
           'varying float vNubeSombra;',
-          'varying float vAlturaNorm;'
+          'varying float vAlturaNorm;',
+          'varying float vOlaViento;'
         ].join('\n'))
         .replace('#include <color_fragment>', [
           '#include <color_fragment>',
-          // Oclusión de contacto suave en el pie de cada mata para asentar la vegetación sobre el terreno
-          'diffuseColor.rgb *= mix(0.72, 1.04, smoothstep(0.0, 0.40, vAlturaNorm));',
+          // Oclusión de contacto en la base y traslucidez cálida en las puntas de cada brizna 3D
+          esGeo3D
+            ? 'diffuseColor.rgb *= mix(0.68, 1.10, smoothstep(0.0, 0.48, vAlturaNorm));'
+            : 'diffuseColor.rgb *= mix(0.66, 1.06, smoothstep(0.0, 0.44, vAlturaNorm));',
+          esCueva
+            ? 'diffuseColor.rgb += diffuseColor.rgb * vec3(0.08, 0.14, 0.05) * smoothstep(0.42, 1.0, vAlturaNorm);'
+            : 'float brisaBrillo = smoothstep(0.35, 1.0, vAlturaNorm) * (0.38 + 0.62 * vOlaViento);\ndiffuseColor.rgb += diffuseColor.rgb * vec3(0.18, 0.22, 0.05) * brisaBrillo;',
           'diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.80, 0.90), clamp(vNubeSombra, 0.0, 0.85));',
           'if (uEstiloZelda > 0.01) {',
           '\tfloat lZ = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));',
@@ -1597,15 +2281,20 @@
     };
 
     const mesh = new THREE.InstancedMesh(geo, mat, maxInstancias);
-    // Material de profundidad animado con alphaTest para proyectar sombras reales de briznas, flores y juncos
+    // Material de profundidad animado para proyectar sombras reales de las briznas 3D y matas
     if (!esLejana && typeof THREE.MeshDepthMaterial === 'function') {
-      const depthMat = new THREE.MeshDepthMaterial({
-        depthPacking: THREE.RGBADepthPacking,
-        map: tex,
-        alphaTest: Math.max(0.24, alphaTest - 0.04),
-        side: THREE.DoubleSide
-      });
-      depthMat.customProgramCacheKey = () => 'pradera-depth-v1-' + meta.id;
+      const depthMat = esGeo3D
+        ? new THREE.MeshDepthMaterial({
+            depthPacking: THREE.RGBADepthPacking,
+            side: THREE.DoubleSide
+          })
+        : new THREE.MeshDepthMaterial({
+            depthPacking: THREE.RGBADepthPacking,
+            map: tex,
+            alphaTest: Math.max(0.24, alphaTest - 0.04),
+            side: THREE.DoubleSide
+          });
+      depthMat.customProgramCacheKey = () => (esGeo3D ? 'pradera-depth3d-v3-' : 'pradera-depth-v2-') + meta.id + (sinFadeDistancia ? '-nofade' : '');
       depthMat.onBeforeCompile = shader => {
         shader.uniforms.uTime = uTime;
         shader.uniforms.uHeroXZ = uHeroXZ;
@@ -1629,9 +2318,9 @@
             'uniform float uFadeInEnd;',
             'uniform float uFadeStart;',
             'uniform float uFadeEnd;',
-            'attribute vec2 aCell;'
+            esGeo3D ? 'attribute vec2 aBlade;' : 'attribute vec2 aCell;'
           ].join('\n'))
-          .replace('#include <uv_vertex>', [
+          .replace('#include <uv_vertex>', esGeo3D ? '#include <uv_vertex>' : [
             '#include <uv_vertex>',
             '#ifdef USE_MAP',
             '\tvMapUv = aCell * 0.5 + vec2(0.008) + vMapUv * 0.484;',
@@ -1657,7 +2346,8 @@
       sinSombra: esLejana,
       atlasTipo: meta.id,
       atlasTex: tex,
-      esLejana
+      esLejana,
+      esGeo3D
     });
     mesh.count = 0;
     mesh.visible = false;
@@ -1873,6 +2563,7 @@
     ATLAS_ALTOS_TIPOS,
     ATLAS_ALTOS_META,
     CAMINO_HIERBA_META,
+    HIERBA_CUEVA_META,
     GRADOS_TUPIDO,
     smoothstep,
     semillaOffset,
@@ -1888,6 +2579,9 @@
     crearGeometriaMataAtlas,
     crearGeometriaMataLejana,
     crearGeometriaBambuTupido,
+    crearGeometriaGrupoBriznas3D,
+    crearGeometriaGrupoFlores3D,
+    crearGeometriaGrupoFloraCueva3D,
     crearTexturaAtlas,
     crearCapaPradera,
     crearCapasPradera,

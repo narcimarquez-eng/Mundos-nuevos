@@ -288,6 +288,9 @@ export class AudioEntorno {
     this._vientoGain = null;
     this._vientoFiltro = null;
     this._lluviaGain = null;
+    this._cascadaGain = null;
+    this._hogueraGain = null;
+    this._proxChasquido = 0;
     this._motorOsc = null;
     this._motorOsc2 = null;
     this._motorGain = null;
@@ -348,6 +351,26 @@ export class AudioEntorno {
       sLluvia.connect(fLluvia).connect(this._lluviaGain).connect(this._master);
       sLluvia.start();
 
+      // Capa de cascada (rugido grave-medio modulado por cercanía de la cámara)
+      const sCascada = ctx.createBufferSource();
+      sCascada.buffer = buf; sCascada.loop = true;
+      const fCascada = ctx.createBiquadFilter();
+      fCascada.type = 'bandpass'; fCascada.frequency.value = 540; fCascada.Q.value = 0.55;
+      this._cascadaGain = ctx.createGain();
+      this._cascadaGain.gain.value = 0;
+      sCascada.connect(fCascada).connect(this._cascadaGain).connect(this._master);
+      sCascada.start();
+
+      // Capa de hoguera (zumbido cálido de llamas modulado por proximidad + chasquidos de leña)
+      const sHoguera = ctx.createBufferSource();
+      sHoguera.buffer = buf; sHoguera.loop = true;
+      const fHoguera = ctx.createBiquadFilter();
+      fHoguera.type = 'lowpass'; fHoguera.frequency.value = 230; fHoguera.Q.value = 0.8;
+      this._hogueraGain = ctx.createGain();
+      this._hogueraGain.gain.value = 0;
+      sHoguera.connect(fHoguera).connect(this._hogueraGain).connect(this._master);
+      sHoguera.start();
+
       // Sintetizador ligero de motor (silenciado salvo en modo vehículo)
       this._motorOsc = ctx.createOscillator();
       this._motorOsc.type = 'sawtooth'; this._motorOsc.frequency.value = 48;
@@ -376,7 +399,11 @@ export class AudioEntorno {
     if (this._master && this.ctx) {
       this._master.gain.setTargetAtTime(this.activo ? this.volumen : 0, this.ctx.currentTime, 0.12);
     }
-    if (!this.activo) this.silenciarMotor();
+    if (!this.activo) {
+      this.silenciarMotor();
+      this.actualizarCascada(0);
+      this.actualizarHoguera(0);
+    }
     return this.activo;
   }
 
@@ -465,6 +492,39 @@ export class AudioEntorno {
     }
   }
 
+  actualizarCascada(prox) {
+    if (!this._cascadaGain || !this.ctx) return;
+    const p = this.activo ? Math.max(0, Math.min(1, prox || 0)) : 0;
+    const vol = p > 0.01 ? (0.30 * p * p) : 0;
+    this._cascadaGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.18);
+  }
+
+  actualizarHoguera(prox) {
+    if (!this._hogueraGain || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const p = this.activo ? Math.max(0, Math.min(1, prox || 0)) : 0;
+    const vol = p > 0.01 ? (0.22 * p * p) : 0;
+    this._hogueraGain.gain.setTargetAtTime(vol, t, 0.16);
+    // Chasquidos secos y aleatorios de brasas/leña al acercarse a una hoguera
+    if (p > 0.12 && this._ruidoBuf && t >= this._proxChasquido) {
+      this._proxChasquido = t + 0.10 + Math.random() * (0.42 - 0.22 * p);
+      const src = this.ctx.createBufferSource();
+      src.buffer = this._ruidoBuf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1850 + Math.random() * 2400;
+      f.Q.value = 3.2;
+      const g = this.ctx.createGain();
+      const pico = (0.045 + Math.random() * 0.085) * p * p;
+      const dur = 0.018 + Math.random() * 0.026;
+      g.gain.setValueAtTime(0.0005, t);
+      g.gain.linearRampToValueAtTime(pico, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+      src.connect(f).connect(g).connect(this._master);
+      src.start(t, Math.random() * 1.6, dur + 0.01);
+    }
+  }
+
   reproducirTrigger(etiqueta) {
     if (!this.activo || !this._asegurar()) return;
     const ctx = this.ctx, t = ctx.currentTime;
@@ -478,5 +538,82 @@ export class AudioEntorno {
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
     osc.connect(g).connect(this._master);
     osc.start(t); osc.stop(t + 0.26);
+  }
+
+  // Sonido procedural diferenciado para puertas monumentales (piedra, runas de Durin, verja de hierro, roble)
+  reproducirPuerta(estilo, abriendo) {
+    if (!this.activo || !this._asegurar()) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const est = estilo || 'durin';
+
+    if (est === 'fortaleza') {
+      // Cadenas metálicas y chirrido de verja levadiza
+      for (let i = 0; i < 6; i++) {
+        const dt = i * 0.14;
+        const src = ctx.createBufferSource();
+        src.buffer = this._ruidoBuf;
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.setValueAtTime((abriendo ? 780 : 620) + i * 55, t + dt);
+        f.Q.value = 4.2;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, t + dt);
+        g.gain.linearRampToValueAtTime(0.18, t + dt + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.16);
+        src.connect(f).connect(g).connect(this._master);
+        src.start(t + dt, (i * 0.23) % 1.2, 0.19);
+      }
+      return;
+    }
+
+    if (est === 'madera') {
+      // Crujido grave de goznes y madera pesada
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(abriendo ? 88 : 132, t);
+      osc.frequency.exponentialRampToValueAtTime(abriendo ? 148 : 76, t + 0.75);
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 340;
+      f.Q.value = 3.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.16, t + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+      osc.connect(f).connect(g).connect(this._master);
+      osc.start(t); osc.stop(t + 0.9);
+      return;
+    }
+
+    // Durin / Enana: rozamiento grave de piedra monumental sobre el umbral
+    const src = ctx.createBufferSource();
+    src.buffer = this._ruidoBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(abriendo ? 135 : 110, t);
+    f.frequency.exponentialRampToValueAtTime(54, t + 1.25);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.28, t + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.38);
+    src.connect(f).connect(g).connect(this._master);
+    src.start(t, 0, 1.45);
+
+    // Resonancia cristalina de las runas de mithril en las Puertas de Durin
+    if (est === 'durin') {
+      const notas = abriendo ? [587.33, 880.0] : [659.25, 440.0];
+      notas.forEach((freq, idx) => {
+        const dt = idx * 0.14;
+        const osc = ctx.createOscillator();
+        osc.type = idx === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, t + dt);
+        const og = ctx.createGain();
+        og.gain.setValueAtTime(0.001, t + dt);
+        og.gain.linearRampToValueAtTime(0.09, t + dt + 0.08);
+        og.gain.exponentialRampToValueAtTime(0.001, t + dt + 1.15);
+        osc.connect(og).connect(this._master);
+        osc.start(t + dt); osc.stop(t + dt + 1.2);
+      });
+    }
   }
 }

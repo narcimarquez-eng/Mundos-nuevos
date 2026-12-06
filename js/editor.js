@@ -5,7 +5,8 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import {
   Escena3D, EDIFICIOS, PILARES_META, PERFILES_RENDIMIENTO, BIOMAS_PBR,
   esTodoFotorrealista, esSinRealismo, estadoPolyHaven,
-  limpiarCachePolyHaven, crearOverlayComparador
+  limpiarCachePolyHaven, crearOverlayComparador,
+  POLYHAVEN_CURADOS, urlMiniaturaPolyHaven, cargarCatalogoPolyHaven
 } from './escena-3d.js';
 import { ModoPrueba } from './modo-prueba.js';
 
@@ -200,6 +201,24 @@ function abrirEscenario(nuevo, encuadrar) {
 }
 function encuadre() {
   const tam = esc.terreno.tam, r = E.rangoAlturas(esc);
+  if (esc.plantilla === 'minas_moria') {
+    const yBase = E.alturaEn(esc, 0, -4);
+    orbita.target.set(0, yBase + 9, -10);
+    camara.position.set(-6, yBase + 15, 48);
+    camara.far = Math.max(8000, tam * 8); camara.updateProjectionMatrix();
+    orbita.maxDistance = tam * 3;
+    orbita.update();
+    return;
+  }
+  if (esc.plantilla === 'gruta_santuario') {
+    const yBase = E.alturaEn(esc, 0, -9);
+    orbita.target.set(4, yBase + 6, -6);
+    camara.position.set(-8, yBase + 16, 56);
+    camara.far = Math.max(8000, tam * 8); camara.updateProjectionMatrix();
+    orbita.maxDistance = tam * 3;
+    orbita.update();
+    return;
+  }
   orbita.target.set(0, Math.max(0, (r.min + r.max) / 2 * 0.3), 0);
   camara.position.set(tam * 0.55, Math.max(tam * 0.45, r.max + 50), tam * 0.65);
   camara.far = Math.max(8000, tam * 8); camara.updateProjectionMatrix();
@@ -446,6 +465,23 @@ function clic(ev, boton) {
     if (el.tipo === 'pueblo') { const reg = E.prepararPueblo(esc, el); escena.actualizarTerreno(); tocarZona(reg); }
     if (el.tipo === 'lago') excavarLago(el, false);
     if (el.tipo === 'puente' && !E.ajustarPuenteACamino(esc, el)) aviso('Puente sin camino cerca: colócalo sobre un camino para que se alinee solo');
+    if (el.tipo === 'cueva') {
+      const semC = el.props.semilla || (Math.floor(Math.random() * 9000) + 100);
+      el.props.semilla = semC;
+      el.props.bovedas = E.generarBovedasCueva(el.props.numBovedas || 4, semC, el.props.ancho || 6.5, el.props.alto || 5.0, {
+        puentesAbismo: el.props.puentesAbismo !== false,
+        perfilBoveda: el.props.perfilBoveda
+      });
+      const orient = E.orientarCuevaEnLadera ? E.orientarCuevaEnLadera(esc, el) : { enLadera: false };
+      escena.actualizarElemento(el);
+      escena.pradera.invalidar();
+      seleccionar(el.id);
+      programarGuardado();
+      aviso(orient.enLadera
+        ? `Cueva perforada en la ladera (${el.props.bovedas.length} bóvedas). Ajusta tamaños, suelos y Poly Haven en el panel.`
+        : `Cueva creada (${el.props.bovedas.length} bóvedas). Pulsa «⛰ Envolver con montaña» para excavarla en un macizo.`);
+      return;
+    }
     escena.actualizarElemento(el);
     sel = el.id; marcarSeleccion();
     programarGuardado();
@@ -881,19 +917,39 @@ function panelSeleccion() {
   camposPos = { px, pz, py };
   cuerpo.append(titulo('Posición'), px, pz, py);
   if (!area) {
-    cuerpo.append(deslizador('Giro', el.rotY || 0, -180, 180, 1, (v, fin) => { el.rotY = v; escena.colocar(el); marcarSeleccion(); if (fin) programarGuardado(); }, v => v + '°'),
+    cuerpo.append(deslizador('Giro', el.rotY || 0, -180, 180, 1, (v, fin) => { el.rotY = v; escena.colocar(el); marcarSeleccion(); if (fin) { if (el.tipo === 'cascada') rehacerEl(); else programarGuardado(); } }, v => v + '°'),
       numero('Escala', el.escala || 1, 0.01, 1000, 0.05, v => { puntoDeshacer(); el.escala = v; escena.colocar(el); marcarSeleccion(); programarGuardado(); }));
   }
   cuerpo.append(titulo('Propiedades'));
+  const CAMPOS_LUZ_CUEVA = new Set(['iluminacion', 'luzPuerta', 'alcanceLuzPuerta', 'hazPuerta', 'intensidadAntorchas', 'alcanceAntorchas', 'densidadAntorchas', 'luzAmbienteCueva']);
   for (const c of def.campos) {
+    if (el.tipo === 'cueva' && CAMPOS_LUZ_CUEVA.has(c.k)) continue;
     cuerpo.append(controlCampo(c, E.leerRuta(el.props, c.k), nv => {
       puntoDeshacer();
       E.escribirRuta(el.props, c.k, nv);
       if (el.tipo === 'pueblo' && c.k === 'cfg.size') el.props.radio = E.radioPueblo(nv);
+      if (el.tipo === 'cueva' && (c.k === 'numBovedas' || c.k === 'semilla' || c.k === 'puentesAbismo')) {
+        el.props.bovedas = E.generarBovedasCueva(el.props.numBovedas || 4, el.props.semilla || 1, el.props.ancho || 6.5, el.props.alto || 5.0, {
+          puentesAbismo: el.props.puentesAbismo !== false,
+          perfilBoveda: el.props.perfilBoveda
+        });
+      }
       rehacerEl(); renderPanel();
     }));
   }
   // Acciones por tipo
+  if (el.tipo === 'cueva') panelDisenoCueva(el, rehacerEl);
+  if (el.tipo === 'cascada') panelDisenoCascada(el, rehacerEl);
+  if (el.tipo === 'puerta_monumental') panelDisenoPuerta(el, rehacerEl);
+  if (el.tipo === 'puente_colgante') panelDisenoPuenteColgante(el, rehacerEl);
+  if (el.tipo === 'hoguera') panelDisenoHoguera(el, rehacerEl);
+  if (el.tipo === 'cristal_magico') panelDisenoCristal(el, rehacerEl);
+  if (el.tipo === 'fumarola_lava') panelDisenoFumarola(el, rehacerEl);
+  if (el.tipo === 'ruina') panelDisenoRuina(el, rehacerEl);
+  if (el.tipo === 'fauna') panelDisenoFauna(el, rehacerEl);
+  if (['arco_roca', 'roca', 'rocas', 'riscos', 'caja', 'plataforma', 'muro', 'rampa', 'cilindro', 'esfera', 'casa'].includes(el.tipo)) {
+    panelPolyHavenUniversal(el, rehacerEl);
+  }
   if (el.tipo === 'pueblo') {
     cuerpo.append(titulo('Diseño del pueblo'),
       ayuda('Aquí se ve una maqueta. El pueblo completo (casas, calles, río, murallas, ediciones a mano) se diseña en el Creador de Pueblos y queda guardado en este escenario.'),
@@ -932,6 +988,840 @@ function panelSeleccion() {
     boton('⬇ Al suelo', () => { puntoDeshacer(); el.y = 0; rehacerEl(); renderPanel(); }),
     boton('🗑 Borrar', () => { puntoDeshacer(); borrar(el.id); }, 'peligro')));
   cuerpo.append(ayuda('Id: <code>' + el.id + '</code>'));
+}
+
+// --- Diseñador interactivo de Cuevas Multibóveda + Selector de todo Poly Haven ---
+function panelDisenoCueva(el, rehacerEl) {
+  const p = el.props;
+  if (!Array.isArray(p.bovedas) || !p.bovedas.length) {
+    p.bovedas = E.obtenerBovedasCueva(el);
+  }
+  const esp = E.calcularEspinaCueva(el, { conEscala: true });
+
+  cuerpo.append(titulo('Excavación y bóvedas'),
+    ayuda(`${p.bovedas.length} bóveda(s) · recorrido total ~${Math.round(esp.longitudTotal)} m. Pica en una ladera para perforar automáticamente o envuélvela con un macizo.`),
+    botones(
+      boton('⛏ Estilo Moria', () => {
+        puntoDeshacer();
+        E.aplicarEstiloMoriaCueva(el);
+        rehacerEl(); escena.pradera.invalidar(); renderPanel();
+        aviso('Estilo Moria aplicado: bóvedas monumentales, columnata octogonal, braseros con llama real y gotas cayendo. Pulsa ⛰ Envolver con montaña si quieres encajarla en el macizo.');
+      }, 'primario'),
+      boton('🎲 Bóvedas aleatorias', () => {
+        puntoDeshacer();
+        const nuevaSem = Math.floor(Math.random() * 9000) + 100;
+        p.semilla = nuevaSem;
+        const nB = E.clamp(parseInt(p.numBovedas, 10) || p.bovedas.length || 4, 1, 6);
+        p.numBovedas = nB;
+        p.bovedas = E.generarBovedasCueva(nB, nuevaSem, p.ancho || 6.5, p.alto || 5.0, {
+          puentesAbismo: p.puentesAbismo !== false,
+          perfilBoveda: p.perfilBoveda
+        });
+        rehacerEl(); escena.pradera.invalidar(); renderPanel();
+        aviso(`Generadas ${nB} bóvedas aleatorias (semilla ${nuevaSem})`);
+      }),
+      boton('⛰ Envolver con montaña', () => {
+        puntoDeshacer();
+        const reg = E.envolverCuevaConMontana(esc, el);
+        escena.actualizarTerreno();
+        tocarZona(reg);
+        rehacerEl();
+        escena.pradera.invalidar();
+        programarGuardado();
+        aviso('Macizo rocoso esculpido sobre las bóvedas con boca despejada');
+      }),
+      boton('👁 Ver la boca', () => {
+        const yB = E.alturaEn(esc, el.x, el.z) + (el.y || 0);
+        const a = (el.rotY || 0) * DEG;
+        const fx = Math.sin(a), fz = Math.cos(a); // +Z local en mundo (delante de la boca)
+        const distVer = Math.max(15, (p.ancho || 6.5) * 1.45);
+        camara.position.set(el.x + fx * distVer, yB + Math.max(3.5, (p.alto || 5) * 0.65), el.z + fz * distVer);
+        orbita.target.set(el.x - fx * 8, yB + Math.max(2.0, (p.alto || 5) * 0.45), el.z - fz * 8);
+        orbita.update();
+      }),
+      boton('🚪 Poner puerta en la entrada', () => {
+        puntoDeshacer();
+        const bov0 = (Array.isArray(p.bovedas) && p.bovedas[0]) || { ancho: p.ancho || 8, alto: p.alto || 6 };
+        const sC = el.escala || 1;
+        const esM = p.perfilBoveda === 'moria' || p.columnas === 'moria' || p.detallesPared === 'moria';
+        const anchoP = Math.round(E.clamp((bov0.ancho || p.ancho || 8) * sC * 0.78, 3.6, 20) * 10) / 10;
+        const altoP = Math.round(E.clamp((bov0.alto || p.alto || 6) * sC * 0.84, 3.6, 20) * 10) / 10;
+        const aC = (el.rotY || 0) * DEG;
+        const px = Math.round((el.x + Math.sin(aC) * 0.6) * 10) / 10;
+        const pz = Math.round((el.z + Math.cos(aC) * 0.6) * 10) / 10;
+        const yBoca = E.alturaEn(esc, el.x, el.z) + (el.y || 0);
+        const yTerrP = E.alturaEn(esc, px, pz);
+        const puerta = E.crearElemento(esc, 'puerta_monumental', px, pz, {
+          estilo: esM ? 'durin' : 'enana',
+          ancho: anchoP,
+          alto: altoP,
+          grosor: Math.round(E.clamp(anchoP * 0.28, 1.8, 3.8) * 10) / 10,
+          piedra: p.piedra || 'auto',
+          marcoPolyHaven: (p.paredModo === 'polyhaven' && p.paredPolyHaven) ? p.paredPolyHaven : '',
+          modoApertura: 'manual',
+          abierta: false,
+          velocidad: 0.9,
+          runasBrillo: 1.45,
+          antorchas: true,
+          sonido: true,
+          semilla: (p.semilla || 1) + 13
+        });
+        puerta.nombre = esM ? 'Puertas de Durin' : ('Puerta de ' + (el.nombre || 'la cueva'));
+        puerta.rotY = el.rotY || 0;
+        puerta.y = Math.round((yBoca - yTerrP) * 10) / 10;
+        escena.actualizarElemento(puerta);
+        if (escena.reconstruirSDK) escena.reconstruirSDK();
+        seleccionar(puerta.id);
+        programarGuardado();
+        aviso(`🚪 ${puerta.nombre} encajada en la boca. Pulsa «Abrir / Cerrar» o entra en «▶ Probar» y pulsa [E].`);
+      })
+    )
+  );
+
+  // Graduación de iluminación de la cueva: entrada desde la puerta + antorchas/braseros + relleno ambiental
+  const esMoriaCueva = p.perfilBoveda === 'moria' || p.columnas === 'moria' || p.detallesPared === 'moria';
+  const defLuz = E.TIPOS.cueva.campos.find(c => c.k === 'iluminacion');
+  const valLuzPuerta = p.luzPuerta != null ? p.luzPuerta : (p.iluminacion === 'oscura' ? 0 : (p.iluminacion === 'puerta' ? 1.65 : 1.25));
+  const valAlcPuerta = p.alcanceLuzPuerta != null ? p.alcanceLuzPuerta : 32;
+  const valIntAnt = p.intensidadAntorchas != null ? p.intensidadAntorchas : 1.0;
+  const valAlcAnt = p.alcanceAntorchas != null ? p.alcanceAntorchas : 1.0;
+  const valDensAnt = p.densidadAntorchas != null ? p.densidadAntorchas : 1.0;
+  const valAmbCueva = p.luzAmbienteCueva != null ? p.luzAmbienteCueva : (p.iluminacion === 'oscura' || p.iluminacion === 'puerta' ? 0 : (p.iluminacion === 'natural' ? 0.48 : 0.06));
+
+  cuerpo.append(
+    titulo('Iluminación (Puerta y Antorchas)'),
+    ayuda('Gradúa la luz exterior que entra por la puerta/boca y las antorchas interiores. La luz de la puerta sigue automáticamente la hora del día.'),
+    botones(
+      boton('🚪 Solo puerta', () => {
+        puntoDeshacer();
+        p.iluminacion = 'puerta';
+        p.luzPuerta = 1.75;
+        p.alcanceLuzPuerta = 42;
+        p.hazPuerta = true;
+        p.intensidadAntorchas = 0;
+        p.luzAmbienteCueva = 0;
+        rehacerEl(); renderPanel();
+        aviso('Iluminación solo desde la puerta activada');
+      }),
+      boton('🔥 Puerta + Antorchas', () => {
+        puntoDeshacer();
+        p.iluminacion = esMoriaCueva ? 'braseros_moria' : 'antorchas';
+        p.luzPuerta = 1.4;
+        p.alcanceLuzPuerta = 36;
+        p.hazPuerta = true;
+        p.intensidadAntorchas = 1.1;
+        p.alcanceAntorchas = 1.1;
+        p.densidadAntorchas = 1.0;
+        p.luzAmbienteCueva = 0.06;
+        rehacerEl(); renderPanel();
+        aviso('Puerta + antorchas equilibradas');
+      }),
+      boton('🌑 Dramática', () => {
+        puntoDeshacer();
+        p.iluminacion = esMoriaCueva ? 'braseros_moria' : 'antorchas';
+        p.luzPuerta = 1.2;
+        p.alcanceLuzPuerta = 26;
+        p.hazPuerta = true;
+        p.intensidadAntorchas = 0.85;
+        p.alcanceAntorchas = 0.85;
+        p.luzAmbienteCueva = 0;
+        rehacerEl(); renderPanel();
+        aviso('Penumbra dramática: sin relleno artificial, solo puerta y fuego');
+      })
+    ),
+    selector('Modo de fuentes', p.iluminacion || 'antorchas', defLuz ? defLuz.op : [], v => {
+      puntoDeshacer();
+      p.iluminacion = v;
+      if (v === 'puerta') { p.luzPuerta = Math.max(1.2, valLuzPuerta); p.intensidadAntorchas = 0; p.luzAmbienteCueva = 0; }
+      else if (v === 'oscura') { p.luzPuerta = 0; p.intensidadAntorchas = 0; p.luzAmbienteCueva = 0; }
+      else if ((v === 'antorchas' || v === 'braseros_moria') && valIntAnt < 0.2) { p.intensidadAntorchas = 1.0; }
+      rehacerEl(); renderPanel();
+    }),
+    (() => {
+      const mkLuz = (etiqueta, clave, valInit, min, max, step, fmt) => {
+        let desh = false;
+        return deslizador(etiqueta, valInit, min, max, step, (v, fin) => {
+          if (!desh) { puntoDeshacer(); desh = true; }
+          p[clave] = v;
+          const wrap = escena.objetos.get(el.id);
+          const grp = wrap && wrap.children && wrap.children[0];
+          if (!fin && grp && grp.userData && typeof grp.userData.actualizarGraduacionLuz === 'function') {
+            grp.userData.actualizarGraduacionLuz(p);
+          }
+          if (fin) { desh = false; rehacerEl(); }
+        }, fmt);
+      };
+      const frag = document.createDocumentFragment();
+      frag.append(
+        mkLuz('Luz desde la puerta', 'luzPuerta', valLuzPuerta, 0, 2.5, 0.05, v => Math.round(v * 100) + '%'),
+        mkLuz('Alcance luz de puerta', 'alcanceLuzPuerta', valAlcPuerta, 6, 85, 1, v => Math.round(v) + ' m'),
+        casilla('Haz volumétrico entrando por la puerta', p.hazPuerta !== false, v => {
+          puntoDeshacer(); p.hazPuerta = v; rehacerEl();
+        }),
+        mkLuz('Intensidad antorchas / braseros', 'intensidadAntorchas', valIntAnt, 0, 2.5, 0.05, v => Math.round(v * 100) + '%'),
+        mkLuz('Alcance de antorchas', 'alcanceAntorchas', valAlcAnt, 0.4, 2.2, 0.05, v => Math.round(v * 100) + '%'),
+        mkLuz('Cantidad de antorchas', 'densidadAntorchas', valDensAnt, 0.25, 2.0, 0.05, v => Math.round(v * 100) + '%'),
+        mkLuz('Relleno ambiental interior', 'luzAmbienteCueva', valAmbCueva, 0, 1.5, 0.05, v => v <= 0.01 ? '0% (puro)' : Math.round(v * 100) + '%')
+      );
+      return frag;
+    })()
+  );
+
+  // Tarjetas Poly Haven para Paredes, Suelo, Columnas y Detalles en paredes
+  cuerpo.append(titulo('Materiales Poly Haven (todo el catálogo)'),
+    tarjetaPolyHaven('Paredes y bóveda', p.paredPolyHaven || 'rock_wall_04', (p.paredModo || 'polyhaven') === 'polyhaven', async () => {
+      const elegido = await elegirTexturaPolyHaven(p.paredPolyHaven || 'rock_wall_04', '🌐 Paredes de la cueva · Poly Haven');
+      if (!elegido) return;
+      puntoDeshacer();
+      p.paredModo = 'polyhaven';
+      p.paredPolyHaven = elegido;
+      rehacerEl(); renderPanel();
+      aviso('Paredes Poly Haven: ' + elegido);
+    }),
+    tarjetaPolyHaven('Suelo Poly Haven', p.sueloPolyHaven || 'floor_tiles_06', p.suelo === 'polyhaven', async () => {
+      const elegido = await elegirTexturaPolyHaven(p.sueloPolyHaven || 'floor_tiles_06', '🌐 Suelo de la cueva · Poly Haven');
+      if (!elegido) return;
+      puntoDeshacer();
+      p.suelo = 'polyhaven';
+      p.sueloPolyHaven = elegido;
+      rehacerEl(); renderPanel();
+      aviso('Suelo Poly Haven: ' + elegido);
+    }),
+    tarjetaPolyHaven('Columnas interiores', p.columnaPolyHaven || p.paredPolyHaven || 'stone_wall', !!p.columnaPolyHaven, async () => {
+      const elegido = await elegirTexturaPolyHaven(p.columnaPolyHaven || 'stone_wall', '🌐 Columnas de la cueva · Poly Haven');
+      if (!elegido) return;
+      puntoDeshacer();
+      p.columnaPolyHaven = elegido;
+      if (!p.columnas || p.columnas === 'ninguna') p.columnas = 'mixto';
+      rehacerEl(); renderPanel();
+      aviso('Columnas Poly Haven: ' + elegido);
+    }, p.columnaPolyHaven ? () => {
+      puntoDeshacer();
+      p.columnaPolyHaven = '';
+      rehacerEl(); renderPanel();
+      aviso('Columnas heredando el material de la cueva');
+    } : null, 'Heredar'),
+    tarjetaPolyHaven('Detalles en paredes', p.detallePolyHaven || p.paredPolyHaven || 'stone_wall', !!p.detallePolyHaven, async () => {
+      const elegido = await elegirTexturaPolyHaven(p.detallePolyHaven || 'stone_wall', '🌐 Detalles de pared · Poly Haven');
+      if (!elegido) return;
+      puntoDeshacer();
+      p.detallePolyHaven = elegido;
+      if (!p.detallesPared || p.detallesPared === 'ninguno') p.detallesPared = 'santuario';
+      rehacerEl(); renderPanel();
+      aviso('Detalles en pared Poly Haven: ' + elegido);
+    }, p.detallePolyHaven ? () => {
+      puntoDeshacer();
+      p.detallePolyHaven = '';
+      rehacerEl(); renderPanel();
+      aviso('Detalles heredando el material de la cueva');
+    } : null, 'Heredar')
+  );
+
+  // Editor individual de cada bóveda (tamaños, giro y suelo por cámara)
+  cuerpo.append(titulo(`Bóvedas (${p.bovedas.length})`));
+  const OPTS_SUELO = [
+    ['heredar', 'Igual que el suelo base'],
+    ['empedrado', 'Senda empedrada (camino)'],
+    ['lajas', 'Lajas irregulares'],
+    ['grava', 'Camino de grava'],
+    ['tierra_piedras', 'Camino de tierra y piedras'],
+    ['rocas_sueltas', 'Rocas y gravilla'],
+    ['losas_enanas', 'Losas desgastadas (Moria)'],
+    ['adoquin', 'Adoquín (camino)'],
+    ['baldosas', 'Baldosas agrietadas'],
+    ['natural', 'Roca natural'],
+    ['tierra', 'Tierra húmeda y cascotes'],
+    ['marmol', 'Mármol pulido'],
+    ['agua', 'Agua subterránea'],
+    ['abismo_viaducto', '🌉 Abismo con viaducto de piedra'],
+    ['abismo_colgante', '🌉 Abismo con puente colgante'],
+    ['abismo_hierro', '🌉 Abismo con pasarela de hierro'],
+    ['polyhaven', 'Textura Poly Haven']
+  ];
+
+  p.bovedas.forEach((bov, idx) => {
+    const card = h('div', { class: 'boveda-card' });
+    const head = h('div', { class: 'boveda-head' },
+      h('span', {}, `${idx + 1}. ${bov.nombre || ('Bóveda ' + (idx + 1))}`)
+    );
+    if (p.bovedas.length > 1) {
+      head.append(boton('✕', () => {
+        puntoDeshacer();
+        p.bovedas.splice(idx, 1);
+        p.numBovedas = p.bovedas.length;
+        rehacerEl(); escena.pradera.invalidar(); renderPanel();
+      }, 'peligro', 'Quitar esta bóveda'));
+    }
+    const mkNum = (lab, prop, min, max, step) => {
+      const inp = h('input', { type: 'number', min, max, step, value: bov[prop] != null ? bov[prop] : 0 });
+      inp.addEventListener('change', () => {
+        puntoDeshacer();
+        bov[prop] = E.clamp(parseFloat(inp.value) || 0, min, max);
+        rehacerEl(); escena.pradera.invalidar();
+      });
+      return h('label', {}, lab, inp);
+    };
+    const selS = h('select', {}, ...OPTS_SUELO.map(([v, t]) => {
+      const o = h('option', { value: v }, t);
+      if ((bov.suelo || 'heredar') === v) o.selected = true;
+      return o;
+    }));
+    selS.addEventListener('change', () => {
+      puntoDeshacer();
+      bov.suelo = selS.value;
+      rehacerEl();
+    });
+    const grid = h('div', { class: 'boveda-grid' },
+      mkNum('Ancho (m)', 'ancho', 4, 44, 0.5),
+      mkNum('Alto (m)', 'alto', 3, 34, 0.5),
+      mkNum('Largo (m)', 'largo', 5, 54, 0.5),
+      mkNum('Giro (°)', 'giro', -55, 55, 2),
+      h('label', { class: 'boveda-suelo' }, 'Suelo de esta bóveda', selS)
+    );
+    card.append(head, grid);
+    cuerpo.append(card);
+  });
+
+  if (p.bovedas.length < 6) {
+    cuerpo.append(botones(
+      boton('➕ Añadir bóveda', () => {
+        puntoDeshacer();
+        const ult = p.bovedas[p.bovedas.length - 1] || { ancho: 10, alto: 6.5, largo: 12 };
+        const giroAlt = (p.bovedas.length % 2 === 0 ? 1 : -1) * 18;
+        p.bovedas.push({
+          nombre: 'Bóveda ' + (p.bovedas.length + 1),
+          ancho: Math.round(E.clamp(ult.ancho * 0.95, 6, 36) * 2) / 2,
+          alto: Math.round(E.clamp(ult.alto * 0.96, 4.5, 28) * 2) / 2,
+          largo: Math.round(E.clamp(ult.largo, 8, 42) * 2) / 2,
+          giro: giroAlt,
+          suelo: 'heredar'
+        });
+        p.numBovedas = p.bovedas.length;
+        rehacerEl(); escena.pradera.invalidar(); renderPanel();
+      }),
+      boton('🌉 Añadir abismo + puente', () => {
+        puntoDeshacer();
+        const ult = p.bovedas[p.bovedas.length - 1] || { ancho: 12, alto: 10, largo: 18 };
+        const esM = p.perfilBoveda === 'moria' || p.columnas === 'moria';
+        p.bovedas.push({
+          nombre: esM ? 'Puente del Abismo' : 'Sima del Puente',
+          ancho: Math.round(E.clamp(Math.max(ult.ancho * 1.15, 13.5), 11, 36) * 2) / 2,
+          alto: Math.round(E.clamp(Math.max(ult.alto * 1.12, 11.5), 9, 30) * 2) / 2,
+          largo: Math.round(E.clamp(Math.max(ult.largo * 1.1, 20), 16, 40) * 2) / 2,
+          giro: 0,
+          suelo: esM ? 'abismo_viaducto' : 'abismo_colgante'
+        });
+        p.numBovedas = p.bovedas.length;
+        rehacerEl(); escena.pradera.invalidar(); renderPanel();
+        aviso('Bóveda con abismo profundo y puente interior añadida');
+      })
+    ));
+  }
+}
+
+// --- Diseñador interactivo de Puertas Monumentales (abrir/cerrar en vivo, estilos y Poly Haven) ---
+function panelDisenoPuerta(el, rehacerEl) {
+  const p = el.props;
+  const aplicarEstilo = (est, nombreDef) => {
+    puntoDeshacer();
+    p.estilo = est;
+    if (est === 'durin') {
+      p.runasBrillo = Math.max(1.2, p.runasBrillo || 1.35);
+      p.antorchas = true;
+    }
+    if (!el.nombre || /^Puerta/i.test(el.nombre) || /^Portón/i.test(el.nombre) || /^Verja/i.test(el.nombre)) {
+      el.nombre = nombreDef;
+    }
+    rehacerEl(); renderPanel();
+    aviso('Estilo aplicado: ' + nombreDef);
+  };
+
+  cuerpo.append(
+    titulo('Control de apertura y estilos'),
+    ayuda('Prueba la animación aquí mismo o acércate en «▶ Probar» y pulsa [E] (o el botón en pantalla). Las colisiones se abren y cierran dinámicamente con las hojas.'),
+    botones(
+      boton('🚪 Abrir / Cerrar ahora', () => {
+        const wrap = escena.objetos.get(el.id);
+        const grp = wrap && wrap.children && wrap.children[0];
+        if (grp && grp.userData && typeof grp.userData.alternar === 'function') {
+          const est = grp.userData.puertaEstado;
+          if (est && est.modoApertura === 'cerrada') {
+            grp.userData.setAbierta(!est.abierta, true);
+          } else {
+            grp.userData.alternar();
+          }
+          aviso(est && est.abierta ? '🚪 Abriendo puerta monumental…' : '🚪 Cerrando puerta monumental…');
+        }
+      }, 'primario'),
+      boton('✨ Durin', () => aplicarEstilo('durin', 'Puertas de Durin')),
+      boton('⚒ Enana', () => aplicarEstilo('enana', 'Portón Enano')),
+      boton('🏰 Verja', () => aplicarEstilo('fortaleza', 'Verja de Fortaleza')),
+      boton('🪵 Roble', () => aplicarEstilo('madera', 'Portón de Roble'))
+    ),
+    tarjetaPolyHaven(
+      'Piedra del marco (Poly Haven)',
+      p.marcoPolyHaven || (p.estilo === 'enana' ? 'medieval_blocks_05' : (p.estilo === 'fortaleza' ? 'rustic_stone_wall_02' : 'stone_wall')),
+      true,
+      async () => {
+        const elegido = await elegirTexturaPolyHaven(p.marcoPolyHaven || 'stone_wall', '🌐 Marco de puerta · Poly Haven');
+        if (!elegido) return;
+        puntoDeshacer();
+        p.marcoPolyHaven = elegido;
+        rehacerEl(); renderPanel();
+        aviso('Marco Poly Haven: ' + elegido);
+      },
+      p.marcoPolyHaven ? () => {
+        puntoDeshacer();
+        p.marcoPolyHaven = '';
+        rehacerEl(); renderPanel();
+        aviso('Marco restaurado al Poly Haven por defecto del estilo');
+      } : null,
+      'Por defecto del estilo'
+    ),
+    p.estilo !== 'fortaleza' ? tarjetaPolyHaven(
+      'Hojas de la puerta (Poly Haven)',
+      p.hojaPolyHaven || (p.estilo === 'durin' ? 'rock_wall_04' : (p.estilo === 'enana' ? 'stone_tile_wall' : 'dark_wood')),
+      true,
+      async () => {
+        const defH = p.estilo === 'madera' ? 'dark_wood' : 'rock_wall_04';
+        const elegido = await elegirTexturaPolyHaven(p.hojaPolyHaven || defH, '🌐 Hojas de puerta · Poly Haven');
+        if (!elegido) return;
+        puntoDeshacer();
+        p.hojaPolyHaven = elegido;
+        rehacerEl(); renderPanel();
+        aviso('Hojas Poly Haven: ' + elegido);
+      },
+      p.hojaPolyHaven ? () => {
+        puntoDeshacer();
+        p.hojaPolyHaven = '';
+        rehacerEl(); renderPanel();
+        aviso('Hojas restauradas al Poly Haven por defecto del estilo');
+      } : null,
+      'Por defecto del estilo'
+    ) : document.createTextNode('')
+  );
+}
+
+// --- Diseñador interactivo de Puentes Colgantes / Viaductos ---
+function panelDisenoPuenteColgante(el, rehacerEl) {
+  const p = el.props;
+  const aplicarEstilo = (est, nombreDef, flechaDef) => {
+    puntoDeshacer();
+    p.estilo = est;
+    p.flecha = flechaDef;
+    if (!el.nombre || /^Puente/i.test(el.nombre) || /^Viaducto/i.test(el.nombre) || /^Pasarela/i.test(el.nombre)) {
+      el.nombre = nombreDef;
+    }
+    rehacerEl(); renderPanel();
+    aviso('Estilo aplicado: ' + nombreDef);
+  };
+
+  cuerpo.append(
+    titulo('Estilos y nivelación de orillas'),
+    ayuda('El tablero es 100% transitable a pie o en vehículo siguiendo la curvatura real del puente. Usa «Nivelar con orillas» para encajarlo automáticamente sobre un barranco o río.'),
+    botones(
+      boton('↔ Nivelar con orillas', () => {
+        puntoDeshacer();
+        const ang = (el.rotY || 0) * Math.PI / 180;
+        const halfL = (p.largo || 22) * (el.escala || 1) * 0.5;
+        const dx = Math.sin(ang) * halfL;
+        const dz = Math.cos(ang) * halfL;
+        const hA = E.alturaEn(esc, el.x + dx, el.z + dz);
+        const hB = E.alturaEn(esc, el.x - dx, el.z - dz);
+        const hCentro = E.alturaEn(esc, el.x, el.z);
+        el.y = Math.round((Math.max(hA, hB) - hCentro + 0.12) * 100) / 100;
+        rehacerEl(); renderPanel();
+        aviso('Puente nivelado con las dos orillas (ΔY ' + el.y.toFixed(2) + ' m)');
+      }, 'primario'),
+      boton('🪢 Cuerda', () => aplicarEstilo('cuerda', 'Puente Colgante', 1.8)),
+      boton('⚒ Viaducto enano', () => aplicarEstilo('piedra_enana', 'Viaducto Enano', 1.2)),
+      boton('⛓ Hierro', () => aplicarEstilo('hierro', 'Pasarela de Hierro', 1.4))
+    ),
+    tarjetaPolyHaven(
+      'Piedra de estribos / arcos (Poly Haven)',
+      p.piedraPolyHaven || (p.estilo === 'piedra_enana' ? 'medieval_blocks_05' : (p.estilo === 'hierro' ? 'rustic_stone_wall_02' : 'stone_wall')),
+      true,
+      async () => {
+        const elegido = await elegirTexturaPolyHaven(p.piedraPolyHaven || 'stone_wall', '🌐 Piedra del puente · Poly Haven');
+        if (!elegido) return;
+        puntoDeshacer();
+        p.piedraPolyHaven = elegido;
+        rehacerEl(); renderPanel();
+        aviso('Piedra del puente: ' + elegido);
+      },
+      p.piedraPolyHaven ? () => {
+        puntoDeshacer();
+        p.piedraPolyHaven = '';
+        rehacerEl(); renderPanel();
+      } : null,
+      'Por defecto del estilo'
+    ),
+    p.estilo === 'cuerda' ? tarjetaPolyHaven(
+      'Tablones de madera (Poly Haven)',
+      p.maderaPolyHaven || 'dark_wood',
+      true,
+      async () => {
+        const elegido = await elegirTexturaPolyHaven(p.maderaPolyHaven || 'dark_wood', '🌐 Tablones · Poly Haven');
+        if (!elegido) return;
+        puntoDeshacer();
+        p.maderaPolyHaven = elegido;
+        rehacerEl(); renderPanel();
+        aviso('Madera de tablones: ' + elegido);
+      },
+      p.maderaPolyHaven && p.maderaPolyHaven !== 'dark_wood' ? () => {
+        puntoDeshacer();
+        p.maderaPolyHaven = 'dark_wood';
+        rehacerEl(); renderPanel();
+      } : null,
+      'Restaurar madera oscura'
+    ) : document.createTextNode('')
+  );
+}
+
+// --- Diseñador interactivo de Hogueras / Campamentos ---
+function panelDisenoHoguera(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (cfg, nombreDef) => {
+    puntoDeshacer();
+    Object.assign(p, cfg);
+    if (!el.nombre || /^Hoguera/i.test(el.nombre) || /^Campamento/i.test(el.nombre) || /^Brasero/i.test(el.nombre) || /^Gran pira/i.test(el.nombre)) {
+      el.nombre = nombreDef;
+    }
+    rehacerEl(); renderPanel();
+    aviso('Preset aplicado: ' + nombreDef);
+  };
+
+  cuerpo.append(
+    titulo('Presets de campamento y fuego'),
+    ayuda('Emite luz cálida parpadeante, chispas, humo y sonido crepitante al acercarte con el audio activado.'),
+    botones(
+      boton('🏕 Campamento', () => aplicar({ estilo: 'campamento', tam: 1.15, intensidad: 11, alcance: 28, caldero: true, asientos: true, humo: true, colorLlama: '#ff7a1c' }, 'Campamento'), 'primario'),
+      boton('🔥 Brasero piedra', () => aplicar({ estilo: 'brasero_piedra', tam: 1.25, intensidad: 13, alcance: 32, caldero: false, asientos: false, humo: true, colorLlama: '#ff8a24' }, 'Brasero de Piedra')),
+      boton('🌋 Gran pira', () => aplicar({ estilo: 'gran_pira', tam: 1.85, intensidad: 22, alcance: 52, caldero: false, asientos: true, humo: true, colorLlama: '#ff6414' }, 'Gran Pira'))
+    )
+  );
+}
+
+// --- Diseñador interactivo de Cristales Luminosos ---
+function panelDisenoCristal(el, rehacerEl) {
+  const p = el.props;
+  const aplicarColor = (col, nom) => {
+    puntoDeshacer();
+    p.color = col;
+    rehacerEl(); renderPanel();
+    aviso('Mineral aplicado: ' + nom);
+  };
+
+  cuerpo.append(
+    titulo('Variedades minerales'),
+    ayuda('Ideales para iluminar grutas, minas de Moria, santuarios o vetas ocultas con luz mineral pulsante.'),
+    botones(
+      boton('💎 Mithril', () => aplicarColor('mithril', 'Mithril azul glaciar'), p.color === 'mithril' ? 'primario' : ''),
+      boton('🔮 Amatista', () => aplicarColor('amatista', 'Amatista violeta'), p.color === 'amatista' ? 'primario' : ''),
+      boton('💚 Esmeralda', () => aplicarColor('esmeralda', 'Esmeralda'), p.color === 'esmeralda' ? 'primario' : ''),
+      boton('✨ Ámbar', () => aplicarColor('ambar', 'Ámbar solar'), p.color === 'ambar' ? 'primario' : ''),
+      boton('❤️ Rubí', () => aplicarColor('rubi', 'Rubí volcánico'), p.color === 'rubi' ? 'primario' : ''),
+      boton('🎲 Variar forma', () => {
+        puntoDeshacer();
+        p.semilla = Math.floor(Math.random() * 9000) + 100;
+        rehacerEl(); renderPanel();
+      })
+    )
+  );
+}
+
+function panelDisenoFumarola(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (est, largo, ancho, nom) => {
+    puntoDeshacer();
+    p.estilo = est;
+    p.largo = largo;
+    p.ancho = ancho;
+    rehacerEl(); renderPanel();
+    aviso('Formación volcánica: ' + nom);
+  };
+  cuerpo.append(
+    titulo('Presets volcánicos'),
+    ayuda('Se adaptan automáticamente a la pendiente del terreno con magma pulsante, humo y cenizas ascendentes.'),
+    botones(
+      boton('🔥 Grieta de lava', () => aplicar('grieta_lava', 14, 3.0, 'Grieta de lava'), p.estilo === 'grieta_lava' ? 'primario' : ''),
+      boton('💨 Fumarola sulfurosa', () => aplicar('fumarola', 10, 2.8, 'Fumarola hidrotermal'), p.estilo === 'fumarola' ? 'primario' : ''),
+      boton('🌋 Cráter burbujeante', () => aplicar('crater_lava', 16, 4.0, 'Cráter de lava'), p.estilo === 'crater_lava' ? 'primario' : ''),
+      boton('🎲 Variar rocas', () => {
+        puntoDeshacer();
+        p.semilla = Math.floor(Math.random() * 9000) + 100;
+        rehacerEl(); renderPanel();
+      })
+    )
+  );
+}
+
+function panelDisenoRuina(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (est, ancho, alto, nom) => {
+    puntoDeshacer();
+    p.estilo = est;
+    p.ancho = ancho;
+    p.alto = alto;
+    rehacerEl(); renderPanel();
+    aviso('Ruina aplicada: ' + nom);
+  };
+  cuerpo.append(
+    titulo('Arquitectura en ruinas'),
+    ayuda('Estructuras semiderruidas con mampostería PBR de Poly Haven, musgo 3D, hiedra animada y colisiones transitables.'),
+    botones(
+      boton('🏛 Arco roto', () => aplicar('arco_roto', 12, 9.0, 'Arco monumental roto'), p.estilo === 'arco_roto' ? 'primario' : ''),
+      boton('🏰 Torre vigía', () => aplicar('torre_vigia', 11, 10.5, 'Torre vigía visitable'), p.estilo === 'torre_vigia' ? 'primario' : ''),
+      boton('🧱 Muralla rota', () => aplicar('muralla', 16, 7.5, 'Muralla con brecha'), p.estilo === 'muralla' ? 'primario' : ''),
+      boton('⛩ Santuario', () => aplicar('templo_ruinas', 13, 8.5, 'Columnata y altar'), p.estilo === 'templo_ruinas' ? 'primario' : ''),
+      boton('🎲 Variar escombros', () => {
+        puntoDeshacer();
+        p.semilla = Math.floor(Math.random() * 9000) + 100;
+        rehacerEl(); renderPanel();
+      })
+    ),
+    titulo('Mampostería PBR (Poly Haven)'),
+    tarjetaPolyHaven(
+      'Piedra de las ruinas',
+      p.piedraPolyHaven || 'medieval_blocks_05',
+      true,
+      () => abrirModalPolyHaven('Elegir piedra PBR para la ruina', p.piedraPolyHaven || 'medieval_blocks_05', id => {
+        puntoDeshacer();
+        p.piedraPolyHaven = id;
+        rehacerEl(); renderPanel();
+        aviso('Piedra Poly Haven aplicada: ' + id);
+      })
+    )
+  );
+}
+
+function panelDisenoFauna(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (esp, cant, rad, alt, nom) => {
+    puntoDeshacer();
+    p.especie = esp;
+    p.cantidad = cant;
+    p.radio = rad;
+    p.altura = alt;
+    rehacerEl(); renderPanel();
+    aviso('Fauna aplicada: ' + nom);
+  };
+  cuerpo.append(
+    titulo('Fauna ambiental ligera'),
+    ayuda('Animación instanciada en GPU con coste mínimo: los peces se anclan solos bajo la superficie del agua más cercana.'),
+    botones(
+      boton('🦅 Pájaros', () => aplicar('pajaros', 14, 34, 24, 'Bandada de pájaros'), p.especie === 'pajaros' ? 'primario' : ''),
+      boton('🦇 Murciélagos', () => aplicar('murcielagos', 14, 14, 6.5, 'Murciélagos de bóveda'), p.especie === 'murcielagos' ? 'primario' : ''),
+      boton('✨ Luciérnagas', () => aplicar('luciernagas', 20, 16, 3.2, 'Enjambre de luciérnagas'), p.especie === 'luciernagas' ? 'primario' : ''),
+      boton('🐟 Peces', () => aplicar('peces', 16, 14, 1.0, 'Banco de peces'), p.especie === 'peces' ? 'primario' : '')
+    )
+  );
+}
+
+// Tarjeta reutilizable de vista previa y selección de texturas PBR de Poly Haven
+function tarjetaPolyHaven(etiqueta, phId, activo, alElegir, alQuitar, txtQuitar) {
+  const idAct = phId || 'rock_wall_04';
+  const cur = POLYHAVEN_CURADOS.find(x => x.id === idAct);
+  const img = h('img', { src: urlMiniaturaPolyHaven(idAct), alt: idAct });
+  img.onerror = () => { img.style.opacity = '0.25'; };
+  const fila = h('div', { class: 'ph-preview' },
+    img,
+    h('div', { class: 'info' },
+      h('b', {}, etiqueta + (activo ? '' : ' (heredado / base)')),
+      h('small', {}, cur ? `${cur.nombre} · ${idAct}` : idAct)
+    ),
+    boton('🌐 Elegir…', alElegir, activo ? 'primario' : '')
+  );
+  if (alQuitar) {
+    fila.append(boton('✕', alQuitar, '', txtQuitar || 'Quitar textura Poly Haven'));
+  }
+  return fila;
+}
+
+// --- Diseñador interactivo de Cascadas (rocas aleatorias + Poly Haven en rocas y agua) ---
+function panelDisenoCascada(el, rehacerEl) {
+  const p = el.props;
+  cuerpo.append(
+    titulo('Rocas y texturas de cascada'),
+    ayuda('Por defecto las rocas heredan la piedra y el tono de la montaña. Puedes variar su distribución o aplicar cualquier textura Poly Haven tanto a las rocas como al agua.'),
+    botones(
+      boton('🎲 Variar rocas', () => {
+        puntoDeshacer();
+        p.semilla = Math.floor(Math.random() * 9000) + 100;
+        rehacerEl(); renderPanel();
+        aviso('Nueva distribución aleatoria de rocas (semilla ' + p.semilla + ')');
+      }, 'primario'),
+      boton('⛰ Color montaña', () => {
+        puntoDeshacer();
+        p.rocaModo = 'montana';
+        p.rocaPolyHaven = '';
+        rehacerEl(); renderPanel();
+        aviso('Rocas adaptadas al color y piedra de la montaña');
+      }),
+      boton('🧲 Pegar a la ladera', () => {
+        puntoDeshacer();
+        // Detectar dirección de la montaña más alta en un radio alrededor de la cascada y orientar el salto cuesta abajo
+        const rM = Math.max(8, Math.min(24, (p.alto || 12) * 0.65));
+        let mejorAng = null, mejorH = -Infinity;
+        for (let k = 0; k < 24; k++) {
+          const a = (k / 24) * Math.PI * 2;
+          const h = E.alturaEn(esc, el.x + Math.sin(a) * rM, el.z + Math.cos(a) * rM);
+          if (h > mejorH) { mejorH = h; mejorAng = a; }
+        }
+        if (mejorAng != null) {
+          // Si la montaña está en dirección mejorAng, +Z local (caída) apunta en sentido opuesto (mejorAng + π)
+          let deg = Math.round(((mejorAng + Math.PI) / DEG) % 360);
+          if (deg > 180) deg -= 360;
+          if (deg < -180) deg += 360;
+          el.rotY = deg;
+        }
+        el.y = 0;
+        rehacerEl(); renderPanel();
+        aviso('Cascada orientada y pegada a la pared de la montaña');
+      })
+    ),
+    tarjetaPolyHaven('Rocas de la cascada', p.rocaPolyHaven || 'rock_boulder_dry', (p.rocaModo === 'polyhaven' && !!p.rocaPolyHaven), async () => {
+      const elegido = await elegirTexturaPolyHaven(p.rocaPolyHaven || 'rock_boulder_dry', '🌐 Rocas de cascada · Poly Haven');
+      if (!elegido) return;
+      puntoDeshacer();
+      p.rocaModo = 'polyhaven';
+      p.rocaPolyHaven = elegido;
+      rehacerEl(); renderPanel();
+      aviso('Rocas de cascada Poly Haven: ' + elegido);
+    }, (p.rocaModo === 'polyhaven' || p.rocaPolyHaven) ? () => {
+      puntoDeshacer();
+      p.rocaModo = 'montana';
+      p.rocaPolyHaven = '';
+      rehacerEl(); renderPanel();
+      aviso('Rocas restauradas al tono de la montaña');
+    } : null, 'Usar color de la montaña'),
+    tarjetaPolyHaven('Textura del agua', p.aguaPolyHaven || 'rock_wall_04', !!p.aguaPolyHaven, async () => {
+      const elegido = await elegirTexturaPolyHaven(p.aguaPolyHaven || 'snow_02', '🌐 Textura de agua · Poly Haven');
+      if (!elegido) return;
+      puntoDeshacer();
+      p.aguaPolyHaven = elegido;
+      rehacerEl(); renderPanel();
+      aviso('Textura de agua Poly Haven: ' + elegido);
+    }, p.aguaPolyHaven ? () => {
+      puntoDeshacer();
+      p.aguaPolyHaven = '';
+      rehacerEl(); renderPanel();
+      aviso('Agua restaurada al estilo procedural seleccionado');
+    } : null, 'Usar estilo de agua')
+  );
+}
+
+// --- Selector Poly Haven universal para arcos, rocas, riscos y formas ---
+function panelPolyHavenUniversal(el, rehacerEl) {
+  const p = el.props;
+  const defId = (el.tipo === 'casa' || el.tipo === 'muro' || el.tipo === 'caja') ? 'stone_wall' : 'rock_wall_04';
+  cuerpo.append(
+    titulo('Textura Poly Haven PBR'),
+    tarjetaPolyHaven('Superficie Poly Haven', p.polyHaven || defId, !!p.polyHaven, async () => {
+      const elegido = await elegirTexturaPolyHaven(p.polyHaven || defId, '🌐 Textura Poly Haven · ' + (el.nombre || el.tipo));
+      if (!elegido) return;
+      puntoDeshacer();
+      p.polyHaven = elegido;
+      rehacerEl(); renderPanel();
+      aviso('Poly Haven aplicado: ' + elegido);
+    }, p.polyHaven ? () => {
+      puntoDeshacer();
+      p.polyHaven = '';
+      rehacerEl(); renderPanel();
+      aviso('Textura Poly Haven retirada');
+    } : null, 'Quitar textura Poly Haven')
+  );
+}
+
+function elegirTexturaPolyHaven(actualId, tituloDlg) {
+  return new Promise(resolve => {
+    const dlg = $('dlg-polyhaven');
+    if (!dlg) return resolve(null);
+    $('ph-titulo').textContent = tituloDlg || '🌐 Texturas PBR · Poly Haven';
+    const inpBuscar = $('ph-buscar');
+    const inpManual = $('ph-id-manual');
+    const btnManual = $('ph-usar-id');
+    const catsEl = $('ph-cats');
+    const estEl = $('ph-estado');
+    const gridEl = $('ph-grid');
+    inpBuscar.value = '';
+    inpManual.value = actualId || '';
+
+    let catActiva = 'todas';
+    let catalogo = POLYHAVEN_CURADOS.slice();
+    let resuelto = false;
+
+    const cerrarCon = val => {
+      if (resuelto) return;
+      resuelto = true;
+      dlg.close();
+      resolve(val || null);
+    };
+
+    const CATS = [
+      ['todas', 'Todas'],
+      ['roca', 'Roca'],
+      ['piedra', 'Piedra'],
+      ['ladrillo', 'Ladrillo'],
+      ['baldosas', 'Baldosas'],
+      ['suelo', 'Suelo'],
+      ['madera', 'Madera']
+    ];
+
+    const pintarCats = () => {
+      catsEl.innerHTML = '';
+      for (const [k, lab] of CATS) {
+        const b = boton(lab, () => { catActiva = k; pintarCats(); pintarGrid(); }, catActiva === k ? 'activa' : '');
+        catsEl.append(b);
+      }
+    };
+
+    const pintarGrid = () => {
+      const q = (inpBuscar.value || '').trim().toLowerCase();
+      const filtrados = catalogo.filter(it => {
+        if (catActiva !== 'todas' && it.cat !== catActiva) return false;
+        if (!q) return true;
+        return it.id.toLowerCase().includes(q)
+          || (it.nombre || '').toLowerCase().includes(q)
+          || (it.tags || []).some(t => String(t).toLowerCase().includes(q));
+      });
+      const limite = q ? 120 : 84;
+      const visibles = filtrados.slice(0, limite);
+      estEl.textContent = `${filtrados.length} textura(s) disponibles${filtrados.length > limite ? ` (mostrando ${limite}; usa el buscador para afinar)` : ''} · Poly Haven CC0 2K PBR`;
+      gridEl.innerHTML = '';
+      if (!visibles.length) {
+        gridEl.append(h('div', { class: 'vacio' }, 'Sin coincidencias. También puedes escribir cualquier ID de polyhaven.com arriba y pulsar «Aplicar».'));
+        return;
+      }
+      for (const it of visibles) {
+        const img = h('img', { src: urlMiniaturaPolyHaven(it.id), alt: it.id, loading: 'lazy' });
+        const card = h('button', {
+          type: 'button',
+          class: 'ph-card' + (it.id === actualId ? ' sel' : ''),
+          onclick: () => cerrarCon(it.id)
+        }, img, h('b', {}, it.nombre || it.id), h('small', {}, it.id));
+        gridEl.append(card);
+      }
+    };
+
+    inpBuscar.oninput = pintarGrid;
+    btnManual.onclick = () => {
+      const id = (inpManual.value || '').trim().replace(/^.*\//, '');
+      if (id) cerrarCon(id);
+    };
+    dlg.onclose = () => { if (!resuelto) { resuelto = true; resolve(null); } };
+
+    pintarCats();
+    pintarGrid();
+    dlg.showModal();
+
+    cargarCatalogoPolyHaven().then(lista => {
+      if (Array.isArray(lista) && lista.length) {
+        catalogo = lista;
+        pintarGrid();
+      }
+    }).catch(() => {});
+  });
 }
 function actualizarCamposPosicion() {
   const el = sel && E.buscarElemento(esc, sel);
@@ -1029,6 +1919,9 @@ function panelEscenario() {
 
   cuerpo.append(titulo('Ambiente'),
     deslizador('Hora del día', esc.ambiente.hora, 0, 24, 0.25, (v, fin) => { esc.ambiente.hora = v; escena.setHora(v); if (fin) programarGuardado(); }, v => { const hh = Math.floor(v), mm = Math.round((v - hh) * 60); return hh + ':' + String(mm).padStart(2, '0'); }),
+    deslizador('Brillo / exposición', esc.ambiente.exposicion == null ? 1.0 : esc.ambiente.exposicion, 0.35, 2.0, 0.05, (v, fin) => { escena.setIluminacion({ exposicion: v }); if (fin) programarGuardado(); }, v => Math.round(v * 100) + '%'),
+    deslizador('Intensidad del sol', esc.ambiente.intensidadSol == null ? 1.0 : esc.ambiente.intensidadSol, 0, 2.2, 0.05, (v, fin) => { escena.setIluminacion({ intensidadSol: v }); if (fin) programarGuardado(); }, v => Math.round(v * 100) + '%'),
+    deslizador('Luz ambiental / sombras', esc.ambiente.intensidadAmbiente == null ? 1.0 : esc.ambiente.intensidadAmbiente, 0, 2.2, 0.05, (v, fin) => { escena.setIluminacion({ intensidadAmbiente: v }); if (fin) programarGuardado(); }, v => Math.round(v * 100) + '%'),
     selector('Cielo', esc.ambiente.cielo === 'foto' ? 'foto' : esc.ambiente.cielo === 'procedural' ? 'procedural' : 'dinamico', [['dinamico', 'Dinámico (nubes animadas + sol HDR + estrellas)'], ['foto', 'Fotos 360° (con deriva y halo solar)'], ['procedural', 'Atmósfera clásica (Sky)']], v => { esc.ambiente.cielo = v; escena.setCielo(v); renderPanel(); programarGuardado(); }),
         deslizador('Nubes', esc.ambiente.nubes == null ? 0.45 : esc.ambiente.nubes, 0, 1, 0.01, (v, fin) => { esc.ambiente.nubes = v; escena.setNubes(v); if (fin) programarGuardado(); }, v => Math.round(v * 100) + '%'),
     deslizador('Niebla', esc.ambiente.niebla, 0, 1, 0.01, (v, fin) => { esc.ambiente.niebla = v; escena.setNiebla(v); if (fin) programarGuardado(); }, v => Math.round(v * 100) + '%'),
@@ -1374,9 +2267,21 @@ window.addEventListener('beforeunload', () => { if (esc) { clearTimeout(guardarT
 (async function arrancar() {
   redimensionar();
   usarHerramienta('ver');
-  let id = new URLSearchParams(location.search).get('id');
+  const urlId = new URLSearchParams(location.search).get('id');
   const ret = leerRetornos()[0];
+  let id = urlId;
   if (ret) id = ret.v.sessionId.slice(4);
+
+  // Al estrenar Salas de Moria + antorchas volumétricas reales + gotas cayendo + luz diurna, abre el escenario de demostración una vez (sin borrar los escenarios previos del usuario)
+  const claveDemo = 'escenarios.demo.moria3';
+  if (!id && !ret && !localStorage.getItem(claveDemo)) {
+    localStorage.setItem(claveDemo, '1');
+    abrirEscenario(E.crear({ plantilla: 'minas_moria', semilla: 77, nombre: 'Salas de Moria' }));
+    await guardarYa();
+    aviso('Escenario «Salas de Moria» listo: entra por las Puertas de Durin con 🎮 Probar o añade antorchas/braseros reales y gotas en cualquier cueva.');
+    return;
+  }
+
   if (!id) id = localStorage.getItem(CLAVE_ACTUAL);
   let datos = null;
   try { if (id) datos = await A.cargarEscenario(id); } catch (e) { console.error(e); }
@@ -1384,7 +2289,11 @@ window.addEventListener('beforeunload', () => { if (esc) { clearTimeout(guardarT
   if (datos) {
     try { abrirEscenario(E.deserializar(datos).escenario); } catch (e) { console.error(e); datos = null; }
   }
-  if (!datos) { abrirEscenario(E.crear({ plantilla: 'rally', semilla: 4242, nombre: 'Circuito de ejemplo' })); await guardarYa(); aviso('Escenario de ejemplo creado. ✨ Nuevo para empezar otro.'); }
+  if (!datos) {
+    abrirEscenario(E.crear({ plantilla: 'minas_moria', semilla: 77, nombre: 'Salas de Moria' }));
+    await guardarYa();
+    aviso('Escenario «Salas de Moria» creado. ✨ Nuevo para empezar otro.');
+  }
   aplicarRetornos();
 })();
 

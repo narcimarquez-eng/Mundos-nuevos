@@ -54,6 +54,54 @@ function aMundoXZ(lx, lz, cos, sin) {
   return { x: lx * cos + lz * sin, z: -lx * sin + lz * cos };
 }
 
+// Curva compartida del Arco Natural de Roca (idéntica a js/accidentes-geo.js, sin dependencia de Three.js)
+function perfilArcoRoca(vano, alto, espesor, lx) {
+  const halfSpan = Math.max(2.5, vano * 0.48);
+  const halfOuter = Math.max(halfSpan + 1.8, vano * 0.68);
+  const ax = Math.abs(lx);
+  if (ax > halfOuter) return null;
+  const s = clamp(ax / halfOuter, 0, 1);
+  const yTop = (alto + espesor) * Math.pow(Math.max(0, 1 - s * s), 0.72);
+  const u = ax / halfSpan;
+  const yBajo = u < 1 ? alto * Math.pow(Math.max(0, 1 - u * u), 0.78) : -3.5;
+  return { yTop, yBajo, enVano: u < 0.94, s };
+}
+
+// Curva compartida del Puente Colgante / Viaducto (idéntica a js/accidentes-geo.js, sin Three.js)
+function flechaEfectivaPuente(estilo, largo, flecha) {
+  const L = clamp(largo || 22, 6, 120);
+  if (estilo === 'piedra_enana') {
+    return -clamp(Math.abs(flecha == null ? 1.2 : flecha), 0.1, Math.min(3.2, L * 0.12)) * 0.55;
+  }
+  return clamp(flecha == null ? 1.8 : Math.abs(flecha), 0.15, Math.min(6.5, L * 0.22));
+}
+function perfilPuenteColgante(largo, flechaEff, lz) {
+  const L = Math.max(4, largo || 22);
+  const halfL = L * 0.5;
+  if (Math.abs(lz) > halfL + 1.8) return null;
+  const u = clamp((lz + halfL) / L, 0, 1);
+  const y = -4 * flechaEff * u * (1 - u);
+  return { y, u };
+}
+
+function profAbismoEnCueva(cv, sDist) {
+  if (!cv || !cv.abismos || !cv.abismos.length) return 0;
+  const smooth = (t) => {
+    const c = clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  };
+  for (let i = 0; i < cv.abismos.length; i++) {
+    const ab = cv.abismos[i];
+    const ini = ab.dIni + 0.25;
+    const fin = ab.dFin - 0.25;
+    if (sDist <= ini || sDist >= fin) continue;
+    const rampa = Math.min(1.85, (fin - ini) * 0.22);
+    const f = Math.min(smooth((sDist - ini) / Math.max(0.4, rampa)), smooth((fin - sDist) / Math.max(0.4, rampa)));
+    if (f > 0.005) return f * ab.profAbismo;
+  }
+  return 0;
+}
+
 export class MundoSDK {
   /**
    * @param {object} esc - Escenario deserializado de window.Escenario
@@ -65,7 +113,9 @@ export class MundoSDK {
     this.esc = esc;
     this.escena3D = opts.escena3D || null;
     this.colisionadores = [];
+    this.cuevas = [];
     this.triggers = [];
+    this.puertas = new Map();
     this._celdas = new Map();
     this._estadoTriggers = new Map(); // entidadId -> Set<triggerId>
     this._disparadosUnaVez = new Set();
@@ -102,7 +152,9 @@ export class MundoSDK {
   // -------------------------------------------------------------------------
   reconstruir() {
     this.colisionadores = [];
+    this.cuevas = [];
     this.triggers = [];
+    this.puertas.clear();
     this._celdas.clear();
     this._pueblosRegistrados = 0;
     const esc = this.esc, E = this.E;
@@ -213,6 +265,201 @@ export class MundoSDK {
             radio: (p.tam || 3) * 0.72 * s, transitable: true, superficie: 'piedra'
           });
           break;
+        case 'puerta_monumental': {
+          const ancho = clamp(p.ancho || 6.5, 2.4, 24) * s;
+          const alto = clamp(p.alto || 7.8, 2.6, 26) * s;
+          const grosor = clamp(p.grosor || 2.2, 0.8, 8.0) * s;
+          const halfW = ancho * 0.5;
+          const anchoPilar = clamp((p.ancho || 6.5) * 0.22, 0.85, 2.8) * s;
+          const altoDintel = clamp((p.ancho || 6.5) * 0.24, 1.2, 3.2) * s;
+          const hTotal = alto + altoDintel;
+
+          // Jambas laterales sólidas permanentes
+          for (const lado of [-1, 1]) {
+            const locX = lado * (halfW + anchoPilar * 0.5);
+            const wP = aMundoXZ(locX, 0, cos, sin);
+            this._agregarColisionador({
+              id: el.id + (lado < 0 ? '_jambaL' : '_jambaR'),
+              tipo: 'puerta_marco', forma: 'obb',
+              x: el.x + wP.x, z: el.z + wP.z,
+              yMin: baseY - 0.8, yMax: baseY + hTotal,
+              hx: anchoPilar * 0.54, hz: grosor * 0.56,
+              cos, sin, rotY: ang, transitable: false, superficie: 'piedra'
+            });
+          }
+          // Dintel superior sólido (permite pasar por debajo cuando la hoja está abierta)
+          this._agregarColisionador({
+            id: el.id + '_dintel', tipo: 'puerta_marco', forma: 'obb',
+            x: el.x, z: el.z,
+            yMin: baseY + alto, yMax: baseY + hTotal + 0.4,
+            hx: halfW + anchoPilar, hz: grosor * 0.54,
+            cos, sin, rotY: ang, transitable: true, superficie: 'piedra'
+          });
+          // Hojas o verja móviles: se desactivan al vuelo cuando la puerta supera ~52% de apertura
+          const colHoja = {
+            id: el.id + '_hoja', tipo: 'puerta_hoja', forma: 'obb',
+            x: el.x, z: el.z,
+            yMin: baseY - 0.3, yMax: baseY + alto,
+            hx: halfW, hz: Math.max(0.35, grosor * 0.24),
+            cos, sin, rotY: ang, transitable: false,
+            superficie: p.estilo === 'madera' ? 'madera' : 'piedra',
+            desactivado: !!p.abierta,
+            esHojaPuerta: true,
+            puertaId: el.id
+          };
+          this._agregarColisionador(colHoja);
+          this.puertas.set(el.id, { colHoja, x: el.x, y: baseY, z: el.z });
+          break;
+        }
+        case 'cueva': {
+          const esp = E.calcularEspinaCueva
+            ? E.calcularEspinaCueva(el, { conEscala: true })
+            : null;
+          let muestrasMundo = [];
+          let longitudTotal = Math.max(6, p.fondo || 18) * s;
+          let maxAlto = Math.max(2.5, p.alto || 4.8) * s;
+          if (esp && esp.muestras && esp.muestras.length >= 2) {
+            longitudTotal = esp.longitudTotal;
+            maxAlto = 0;
+            for (const m of esp.muestras) {
+              const w = aMundoXZ(m.x, m.z, cos, sin);
+              const tW = aMundoXZ(m.tx, m.tz, cos, sin);
+              muestrasMundo.push({
+                wx: el.x + w.x, wz: el.z + w.z,
+                tx: tW.x, tz: tW.z,
+                halfW: m.halfW, alto: m.alto, dist: m.dist,
+                suelo: m.suelo || 'natural'
+              });
+              if (m.alto > maxAlto) maxAlto = m.alto;
+            }
+          } else {
+            const halfW = Math.max(3, p.ancho || 6) * s * 0.48;
+            const altoC = maxAlto;
+            const p0 = aMundoXZ(0, 0.5 * s, cos, sin);
+            const p1 = aMundoXZ(0, -longitudTotal, cos, sin);
+            const tW = aMundoXZ(0, -1, cos, sin);
+            muestrasMundo = [
+              { wx: el.x + p0.x, wz: el.z + p0.z, tx: tW.x, tz: tW.z, halfW, alto: altoC, dist: 0, suelo: p.suelo || 'natural' },
+              { wx: el.x + p1.x, wz: el.z + p1.z, tx: tW.x, tz: tW.z, halfW, alto: altoC, dist: longitudTotal, suelo: p.suelo || 'natural' }
+            ];
+          }
+          let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+          for (const m of muestrasMundo) {
+            if (m.wx - m.halfW < minX) minX = m.wx - m.halfW;
+            if (m.wx + m.halfW > maxX) maxX = m.wx + m.halfW;
+            if (m.wz - m.halfW < minZ) minZ = m.wz - m.halfW;
+            if (m.wz + m.halfW > maxZ) maxZ = m.wz + m.halfW;
+          }
+          const cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
+          const rMax = Math.hypot(maxX - cx, maxZ - cz) + 3.0;
+          const puentesCueva = (E.calcularPuentesCueva && esp) ? E.calcularPuentesCueva(el, esp) : [];
+          const abismos = [];
+          let profMaxAbismo = 0;
+          for (let pi = 0; pi < puentesCueva.length; pi++) {
+            const pb = puentesCueva[pi];
+            abismos.push({ dIni: pb.dIni, dFin: pb.dFin, profAbismo: pb.profAbismo || 18 });
+            if ((pb.profAbismo || 18) > profMaxAbismo) profMaxAbismo = pb.profAbismo || 18;
+          }
+          this.cuevas.push({
+            id: el.id, x: el.x, y: baseY, z: el.z,
+            tunel: !!p.tunel, longitudTotal, maxAlto,
+            perfilBoveda: p.perfilBoveda || 'organica',
+            cx, cz, rMax, muestras: muestrasMundo,
+            abismos, profMaxAbismo
+          });
+          // Plataformas de techo de una sola vía (por si la cueva está en terreno llano y se camina por encima)
+          let ultD = -999;
+          for (let k = 0; k < muestrasMundo.length; k++) {
+            const m = muestrasMundo[k];
+            if (m.dist - ultD < Math.max(3.0, m.halfW * 0.65) && k !== muestrasMundo.length - 1) continue;
+            ultD = m.dist;
+            this._agregarColisionador({
+              id: el.id + '_techo_' + k, tipo: 'cueva', forma: 'cilindro',
+              x: m.wx, z: m.wz,
+              yMin: baseY + m.alto - 0.15, yMax: baseY + m.alto + 1.1,
+              radio: m.halfW + 1.1,
+              transitable: true, plataformaUnaVia: true, superficie: 'piedra'
+            });
+          }
+          // Columnas interiores de la cueva (colisionadores cilíndricos sincronizados con la geometría 3D)
+          if (E.calcularColumnasCueva && esp) {
+            const cols = E.calcularColumnasCueva(el, esp);
+            for (let k = 0; k < cols.length; k++) {
+              const colC = cols[k];
+              const wC = aMundoXZ(colC.x, colC.z, cos, sin);
+              this._agregarColisionador({
+                id: el.id + '_col_' + k, tipo: 'cueva_columna', forma: 'cilindro',
+                x: el.x + wC.x, z: el.z + wC.z,
+                yMin: baseY - 0.2, yMax: baseY + colC.alto,
+                radio: colC.radio * 1.04,
+                transitable: false, superficie: 'piedra'
+              });
+            }
+          }
+          // Puentes y viaductos interiores sobre abismos de la cueva (tablero transitable + parapetos laterales)
+          for (let pi = 0; pi < puentesCueva.length; pi++) {
+            const pb = puentesCueva[pi];
+            const wP = aMundoXZ(pb.cx, pb.cz, cos, sin);
+            const angP = ang + pb.rotY;
+            const cosP = Math.cos(angP), sinP = Math.sin(angP);
+            const flechaP = flechaEfectivaPuente(pb.estilo, pb.largo, pb.flecha);
+            const halfWP = pb.ancho * 0.5;
+            const halfLP = pb.largo * 0.5;
+            const yBaseP = baseY + 0.04;
+            const yMinP = yBaseP - Math.max(0, flechaP) - 0.6;
+            const yMaxP = yBaseP + Math.max(0, -flechaP) + 0.5;
+            this._agregarColisionador({
+              id: el.id + '_pb_' + pb.camIdx + '_deck', tipo: 'puente_colgante', forma: 'puente_colgante',
+              x: el.x + wP.x, z: el.z + wP.z, baseY: yBaseP, largo: pb.largo, flecha: flechaP,
+              yMin: yMinP, yMax: yMaxP,
+              hx: halfWP + 0.14, hz: halfLP + 1.8,
+              cos: cosP, sin: sinP, rotY: angP, transitable: true,
+              superficie: pb.estilo === 'piedra_enana' ? 'piedra' : 'madera'
+            });
+            for (const lado of [-1, 1]) {
+              const mB = aMundoXZ(lado * (halfWP + 0.26), 0, cosP, sinP);
+              this._agregarColisionador({
+                id: el.id + '_pb_' + pb.camIdx + '_bar_' + lado, tipo: 'puente_colgante', forma: 'obb',
+                x: el.x + wP.x + mB.x, z: el.z + wP.z + mB.z,
+                yMin: yMinP, yMax: yBaseP + Math.max(0, -flechaP) + 1.45,
+                hx: 0.16, hz: halfLP + 0.4,
+                cos: cosP, sin: sinP, rotY: angP, transitable: false,
+                superficie: pb.estilo === 'piedra_enana' ? 'piedra' : 'madera'
+              });
+            }
+          }
+          break;
+        }
+        case 'arco_roca': {
+          const vano = Math.max(6, p.vano || 16) * s;
+          const alto = Math.max(3, p.alto || 10) * s;
+          const grosor = Math.max(1.8, p.grosor || 4.5) * s;
+          const espesor = Math.max(1.0, p.espesor || 2.6) * s;
+          const halfSpan = Math.max(2.5, vano * 0.48);
+          const halfOuter = Math.max(halfSpan + 1.8, vano * 0.68);
+          const anchoPilar = Math.max(1.4, halfOuter - halfSpan);
+          for (const lado of [-1, 1]) {
+            const xP = lado * (halfSpan + anchoPilar * 0.5);
+            const off = aMundoXZ(xP, 0, cos, sin);
+            const pfP = perfilArcoRoca(vano, alto, espesor, xP);
+            this._agregarColisionador({
+              id: el.id + (lado < 0 ? '_pizq' : '_pder'), tipo: 'arco_roca', forma: 'obb',
+              x: el.x + off.x, z: el.z + off.z,
+              yMin: baseY - 2.0, yMax: baseY + (pfP ? pfP.yTop : alto * 0.6),
+              hx: anchoPilar * 0.46, hz: grosor * 0.58,
+              cos, sin, rotY: ang, transitable: false, superficie: 'piedra'
+            });
+          }
+          this._agregarColisionador({
+            id: el.id + '_lomo', tipo: 'arco_roca', forma: 'arco',
+            x: el.x, z: el.z,
+            yMin: baseY, yMax: baseY + alto + espesor,
+            hx: halfOuter, hz: grosor * 0.52,
+            vano, alto, espesor, baseY,
+            cos, sin, rotY: ang, transitable: true, superficie: 'piedra'
+          });
+          break;
+        }
         case 'trampolin':
           this._agregarColisionador({
             id: el.id, tipo: el.tipo, forma: 'cilindro',
@@ -220,6 +467,174 @@ export class MundoSDK {
             radio: (p.radio || 1.4) * s, transitable: true, impulso: p.impulso || 6, superficie: 'madera'
           });
           break;
+        case 'antorcha': {
+          const estA = p.estilo || 'pie';
+          if (estA === 'brasero' || estA === 'pilar_moria') {
+            const tamA = Math.max(0.5, p.tam || 1.15) * s;
+            this._agregarColisionador({
+              id: el.id, tipo: 'antorcha', forma: 'cilindro',
+              x: el.x, z: el.z, yMin: baseY - 0.2, yMax: baseY + (estA === 'pilar_moria' ? 2.15 : 1.35) * tamA,
+              radio: (estA === 'pilar_moria' ? 0.64 : 0.56) * tamA,
+              transitable: false, superficie: 'piedra'
+            });
+          }
+          break;
+        }
+        case 'puente_colgante': {
+          const estiloP = p.estilo || 'cuerda';
+          const anchoP = clamp(p.ancho || 3.4, 1.8, 12) * s;
+          const largoP = clamp(p.largo || 22, 6, 120) * s;
+          const flechaP = flechaEfectivaPuente(estiloP, p.largo || 22, p.flecha) * s;
+          const halfW = anchoP * 0.5;
+          const halfL = largoP * 0.5;
+          const yMinP = baseY - Math.max(0, flechaP) - 0.6;
+          const yMaxP = baseY + Math.max(0, -flechaP) + 0.5;
+          // Tablero curvo transitable (catenaria o arco)
+          this._agregarColisionador({
+            id: el.id + '_deck', tipo: 'puente_colgante', forma: 'puente_colgante',
+            x: el.x, z: el.z, baseY, largo: largoP, flecha: flechaP,
+            yMin: yMinP, yMax: yMaxP,
+            hx: halfW + 0.12, hz: halfL + 1.7,
+            cos, sin, rotY: ang, transitable: true,
+            superficie: estiloP === 'piedra_enana' ? 'piedra' : 'madera'
+          });
+          // Barandillas / parapetos laterales para evitar caídas accidentales al cruzar
+          for (const lado of [-1, 1]) {
+            const lxB = lado * (halfW + 0.26);
+            const mB = aMundoXZ(lxB, 0, cos, sin);
+            this._agregarColisionador({
+              id: el.id + '_bar_' + lado, tipo: 'puente_colgante', forma: 'obb',
+              x: el.x + mB.x, z: el.z + mB.z,
+              yMin: yMinP, yMax: baseY + Math.max(0, -flechaP) + 1.45,
+              hx: 0.16, hz: halfL + 0.4,
+              cos, sin, rotY: ang, transitable: false,
+              superficie: estiloP === 'piedra_enana' ? 'piedra' : 'madera'
+            });
+          }
+          break;
+        }
+        case 'hoguera': {
+          const tamH = clamp(p.tam || 1.15, 0.5, 3.2) * s;
+          const rH = (p.estilo === 'gran_pira' ? 1.25 : 0.96) * tamH;
+          this._agregarColisionador({
+            id: el.id, tipo: 'hoguera', forma: 'cilindro',
+            x: el.x, z: el.z, yMin: baseY - 0.2, yMax: baseY + 1.15 * tamH,
+            radio: rH, transitable: false, superficie: 'piedra'
+          });
+          break;
+        }
+        case 'cristal_magico': {
+          const tamC = clamp(p.tam || 1.6, 0.4, 5.0) * s;
+          this._agregarColisionador({
+            id: el.id, tipo: 'cristal_magico', forma: 'cilindro',
+            x: el.x, z: el.z, yMin: baseY - 0.2, yMax: baseY + 2.2 * tamC,
+            radio: 0.72 * tamC, transitable: false, superficie: 'piedra'
+          });
+          break;
+        }
+        case 'fumarola_lava': {
+          const estF = p.estilo || 'grieta_lava';
+          const largoF = clamp(Number(p.largo) || 12, 4, 34) * s;
+          const anchoF = clamp(Number(p.ancho) || 2.8, 1.2, 12) * s;
+          if (estF === 'fumarola') {
+            const rF = clamp(anchoF * 0.92, 1.3, 5.2);
+            const hF = clamp(largoF * 0.36, 1.8, 7.5);
+            this._agregarColisionador({
+              id: el.id, tipo: 'fumarola_lava', forma: 'cilindro',
+              x: el.x, z: el.z, yMin: baseY - 0.5, yMax: baseY + hF,
+              radio: rF * 0.85, transitable: false, superficie: 'roca'
+            });
+          } else if (estF === 'crater_lava') {
+            // Anillo de rocas del cráter (8 cilindros alrededor para impedir caer sin querer, pero escalable)
+            const rC = clamp(largoF * 0.45, 2.8, 15.5);
+            const sB = clamp(rC * 0.32, 0.9, 3.8);
+            for (let k = 0; k < 10; k++) {
+              const a = (k / 10) * Math.PI * 2;
+              const rx = el.x + Math.cos(a) * rC * 0.94, rz = el.z + Math.sin(a) * rC * 0.94;
+              const yR = E.alturaEn(this.esc, rx, rz);
+              this._agregarColisionador({
+                id: el.id + '_b' + k, tipo: 'fumarola_lava', forma: 'cilindro',
+                x: rx, z: rz, yMin: yR - 0.5, yMax: yR + sB * 1.15,
+                radio: sB * 0.95, transitable: true, superficie: 'roca'
+              });
+            }
+          }
+          break;
+        }
+        case 'ruina': {
+          const estR = p.estilo || 'arco_roto';
+          const anchoR = clamp(Number(p.ancho) || 11, 5, 28) * s;
+          const altoR = clamp(Number(p.alto) || 8.5, 3.5, 20) * s;
+          const aMundoR = (lx, lz) => ({ x: el.x + lx * cos + lz * sin, z: el.z - lx * sin + lz * cos });
+          if (estR === 'arco_roto') {
+            const luzA = anchoR * 0.62;
+            const pilW = clamp(anchoR * 0.19, 1.35, 3.6);
+            const pilD = clamp(pilW * 1.15, 1.5, 4.2);
+            for (const lado of [-1, 1]) {
+              const wP = aMundoR(lado * (luzA * 0.5 + pilW * 0.5), 0);
+              this._agregarColisionador({
+                id: el.id + '_p' + (lado < 0 ? 'i' : 'd'), tipo: 'ruina', forma: 'obb',
+                x: wP.x, z: wP.z, yMin: baseY - 1.2, yMax: baseY + altoR * 0.65,
+                hx: pilW * 0.6, hz: pilD * 0.6, cos, sin, rotY: ang, transitable: false, superficie: 'piedra'
+              });
+            }
+          } else if (estR === 'torre_vigia') {
+            const R = clamp(anchoR * 0.36, 2.4, 7.5);
+            const gr = clamp(R * 0.28, 0.85, 1.9);
+            const lados = 8;
+            const anchoSeg = 2 * R * Math.tan(Math.PI / lados) + gr * 0.35;
+            const perfilH = [0.92, 0.98, 0.84, 0.56, 0.46, 0.62, 0.78, 0.94];
+            // Dejar el paño 0 (+Z) abierto en la parte inferior para que el jugador entre a la torre
+            for (let i = 1; i < lados; i++) {
+              const aSeg = (i / lados) * Math.PI * 2;
+              const wS = aMundoR(Math.sin(aSeg) * R, Math.cos(aSeg) * R);
+              const rotTot = ang + aSeg;
+              this._agregarColisionador({
+                id: el.id + '_m' + i, tipo: 'ruina', forma: 'obb',
+                x: wS.x, z: wS.z, yMin: baseY - 1.0, yMax: baseY + altoR * perfilH[i],
+                hx: anchoSeg * 0.5, hz: gr * 0.52,
+                cos: Math.cos(rotTot), sin: Math.sin(rotTot), rotY: rotTot, transitable: false, superficie: 'piedra'
+              });
+            }
+          } else if (estR === 'muralla') {
+            const gr = clamp(anchoR * 0.12, 1.35, 3.0);
+            const nTr = 7, wTr = anchoR / nTr;
+            const alts = [0.95, 0.88, 0.52, 0.16, 0.44, 0.82, 0.92];
+            for (let i = 0; i < nTr; i++) {
+              if (alts[i] <= 0.22) continue; // brecha central transitable
+              const lx = -anchoR * 0.5 + (i + 0.5) * wTr;
+              const wS = aMundoR(lx, 0);
+              const yT = E.alturaEn(this.esc, wS.x, wS.z);
+              this._agregarColisionador({
+                id: el.id + '_w' + i, tipo: 'ruina', forma: 'obb',
+                x: wS.x, z: wS.z, yMin: yT - 1.2, yMax: yT + altoR * alts[i],
+                hx: wTr * 0.52, hz: gr * 0.55, cos, sin, rotY: ang, transitable: true, superficie: 'piedra'
+              });
+            }
+          } else {
+            // templo_ruinas: podio transitable + columnas sólidas
+            const dT = anchoR * 0.74;
+            this._agregarColisionador({
+              id: el.id + '_podio', tipo: 'ruina', forma: 'obb',
+              x: el.x, z: el.z, yMin: baseY - 1.0, yMax: baseY + 1.38 * s,
+              hx: anchoR * 0.52, hz: dT * 0.52, cos, sin, rotY: ang, transitable: true, superficie: 'piedra'
+            });
+            const rCol = clamp(anchoR * 0.055, 0.42, 0.95);
+            const cols = [
+              [-0.38, -0.34, 1.0], [-0.13, -0.34, 1.0], [0.13, -0.34, 0.56],
+              [0.38, -0.34, 0.34], [-0.38, 0.34, 0.82], [0.38, 0.34, 0.45]
+            ];
+            for (let i = 0; i < cols.length; i++) {
+              const wC = aMundoR(cols[i][0] * anchoR, cols[i][1] * dT);
+              this._agregarColisionador({
+                id: el.id + '_c' + i, tipo: 'ruina', forma: 'cilindro',
+                x: wC.x, z: wC.z, yMin: baseY + 1.0 * s, yMax: baseY + (1.6 + Math.max(3.2, altoR - 2.1) * cols[i][2]),
+                radio: rCol * 1.1, transitable: false, superficie: 'piedra'
+              });
+            }
+          }
+          break;
+        }
         case 'andamio':
           for (const h of p.niveles || [1.4, 2.8]) {
             this._agregarColisionador({
@@ -422,6 +837,69 @@ export class MundoSDK {
     };
   }
 
+  // Proyección del punto (x, z) sobre la espina de una cueva multibóveda
+  _consultarCueva(cv, x, z) {
+    if (!cv || !cv.muestras || cv.muestras.length < 2) return null;
+    if (Math.hypot(x - cv.cx, z - cv.cz) > cv.rMax + 2.5) return null;
+    const ms = cv.muestras;
+    let mejorD2 = Infinity;
+    let mejor = null;
+    for (let k = 0; k < ms.length - 1; k++) {
+      const a = ms[k], b = ms[k + 1];
+      const vx = b.wx - a.wx, vz = b.wz - a.wz;
+      const len2 = vx * vx + vz * vz;
+      const t = len2 > 1e-6 ? clamp(((x - a.wx) * vx + (z - a.wz) * vz) / len2, 0, 1) : 0;
+      const px = a.wx + vx * t, pz = a.wz + vz * t;
+      const dx = x - px, dz = z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < mejorD2) {
+        mejorD2 = d2;
+        const halfW = a.halfW + (b.halfW - a.halfW) * t;
+        const alto = a.alto + (b.alto - a.alto) * t;
+        const sDist = a.dist + (b.dist - a.dist) * t;
+        mejor = {
+          dist: Math.sqrt(d2), px, pz, halfW, alto, sDist,
+          suelo: t < 0.5 ? a.suelo : b.suelo,
+          segIdx: k, tSeg: t
+        };
+      }
+    }
+    if (!mejor || mejor.dist > mejor.halfW + 2.8) return null;
+    return mejor;
+  }
+
+  // Altura de techo de la bóveda en función del perfil arquitectónico (orgánica, ojival o Moria)
+  _altoTechoCueva(cv, q, margenW) {
+    const u = clamp(q.dist / Math.max(0.5, q.halfW + (margenW || 0)), 0, 0.99);
+    const perfil = cv.perfilBoveda || 'organica';
+    if (perfil === 'moria') {
+      return cv.y + q.alto * (0.62 + 0.38 * Math.pow(Math.max(0, 1 - u), 0.74));
+    }
+    if (perfil === 'ojival') {
+      return cv.y + q.alto * Math.pow(Math.max(0.06, 1 - Math.pow(u, 1.55)), 0.72);
+    }
+    return cv.y + q.alto * Math.pow(Math.max(0.08, 1 - u * u), 0.48);
+  }
+
+  // Comprueba si un punto 3D (x, y, z) está dentro del volumen interior de alguna cueva excavada
+  estaEnCueva(x, y, z, margenExtra) {
+    const ext = margenExtra || 0;
+    for (let i = 0; i < this.cuevas.length; i++) {
+      const cv = this.cuevas[i];
+      const q = this._consultarCueva(cv, x, z);
+      if (!q) continue;
+      if (q.dist > q.halfW + 0.55 + ext) continue;
+      const yTecho = this._altoTechoCueva(cv, q, 0.35);
+      const yMinCueva = cv.y - (cv.profMaxAbismo ? cv.profMaxAbismo + 4.0 : 2.2);
+      if (y >= yMinCueva && y <= cv.y + q.alto + 0.35) {
+        const profAb = profAbismoEnCueva(cv, q.sDist);
+        const ySuelo = profAb > 0.05 ? (cv.y - profAb) : (cv.y + (q.suelo === 'agua' ? 0.0 : 0.04));
+        return { cv, q, ySuelo, yTecho };
+      }
+    }
+    return null;
+  }
+
   // Altura transitable más alta bajo un cuerpo (terreno + puentes + plataformas + casas + rampas)
   alturaSueloBajo(x, yPies, z, radio, pasoAlto) {
     const info = this.consultarPunto(x, z);
@@ -429,11 +907,35 @@ export class MundoSDK {
     let soporte = null;
     const tol = pasoAlto == null ? 0.85 : pasoAlto;
     const r = radio || 0.4;
+
+    // Si estamos dentro del volumen interior de una cueva excavada (simple o multibóveda), el piso real es el suelo de la cueva (o la caída al abismo bajo el puente)
+    for (let i = 0; i < this.cuevas.length; i++) {
+      const cv = this.cuevas[i];
+      const q = this._consultarCueva(cv, x, z);
+      const yMinCueva = cv.y - (cv.profMaxAbismo ? cv.profMaxAbismo + 4.0 : 2.2);
+      if (q && q.dist <= q.halfW + 0.65 && yPies >= yMinCueva && yPies < cv.y + q.alto + 0.15) {
+        const profAb = profAbismoEnCueva(cv, q.sDist);
+        yMax = profAb > 0.05 ? (cv.y - profAb) : (cv.y + (q.suelo === 'agua' ? 0.0 : 0.04));
+        const supC = q.suelo === 'agua'
+          ? 'agua'
+          : ((q.suelo === 'grava' || q.suelo === 'rocas_sueltas')
+            ? 'grava'
+            : ((q.suelo === 'tierra' || q.suelo === 'tierra_piedras') ? 'tierra' : 'piedra'));
+        soporte = { id: cv.id, tipo: 'cueva', superficie: supC, sueloCueva: q.suelo, enAbismo: profAb > 1.2 };
+        info.normal = { x: 0, y: 1, z: 0 };
+        info.pendiente = 0;
+        info.pendienteGrados = 0;
+        info.enCueva = true;
+        info.yTecho = this._altoTechoCueva(cv, q, 0);
+        break;
+      }
+    }
+
     const cerca = this.colisionadoresCerca(x, z, r + 0.5);
 
     for (let i = 0; i < cerca.length; i++) {
       const c = cerca[i];
-      if (!c.transitable) continue;
+      if (c.desactivado || !c.transitable) continue;
       if (c.forma === 'cilindro') {
         const d = Math.hypot(x - c.x, z - c.z);
         if (d <= c.radio + r * 0.6 && c.yMax <= yPies + tol && c.yMax > yMax) {
@@ -458,6 +960,30 @@ export class MundoSDK {
             soporte = c;
           }
         }
+      } else if (c.forma === 'arco') {
+        const { lx, lz } = aLocalXZ(x, z, c.x, c.z, c.cos, c.sin);
+        if (Math.abs(lx) <= c.hx + r * 0.4 && Math.abs(lz) <= c.hz + r * 0.5) {
+          const pf = perfilArcoRoca(c.vano, c.alto, c.espesor, lx);
+          if (pf) {
+            const yA = c.baseY + pf.yTop;
+            if (yA <= yPies + tol + 0.65 && yA > yMax) {
+              yMax = yA;
+              soporte = c;
+            }
+          }
+        }
+      } else if (c.forma === 'puente_colgante') {
+        const { lx, lz } = aLocalXZ(x, z, c.x, c.z, c.cos, c.sin);
+        if (Math.abs(lx) <= c.hx + r * 0.3 && Math.abs(lz) <= c.hz + r * 0.4) {
+          const pf = perfilPuenteColgante(c.largo, c.flecha, lz);
+          if (pf) {
+            const yP = c.baseY + pf.y + 0.06;
+            if (yP <= yPies + tol + 0.65 && yP > yMax) {
+              yMax = yP;
+              soporte = c;
+            }
+          }
+        }
       }
     }
 
@@ -469,8 +995,13 @@ export class MundoSDK {
       info.rodadura = f.rodadura;
       info.sonido = f.sonido;
       info.colorPolvo = f.polvo;
-      info.enAgua = false;
-      info.profundidadAgua = 0;
+      if (soporte.tipo === 'cueva' && soporte.sueloCueva === 'agua') {
+        info.enAgua = true;
+        info.profundidadAgua = 0.22;
+      } else {
+        info.enAgua = false;
+        info.profundidadAgua = 0;
+      }
     }
     info.altura = yMax;
     info.soporte = soporte;
@@ -500,7 +1031,7 @@ export class MundoSDK {
     const cerca = this.colisionadoresCerca(pos.x, pos.z, radio + 0.5);
     for (let i = 0; i < cerca.length; i++) {
       const c = cerca[i];
-      if (c.plataformaUnaVia || c.forma === 'rampa') continue;
+      if (c.desactivado || c.plataformaUnaVia || c.forma === 'rampa' || c.forma === 'arco' || c.forma === 'puente_colgante') continue;
       // Si estamos por encima de la parte superior o por debajo de la base, no bloquea horizontalmente
       if (pos.y >= c.yMax - pasoAlto || pos.y + alto <= c.yMin) continue;
 
@@ -544,6 +1075,42 @@ export class MundoSDK {
             if (vn < 0) { vel.x -= n.x * vn; vel.z -= n.z * vn; }
           }
           choco = true;
+        }
+      }
+    }
+
+    // Contención curva de paredes, cierre de fondo y bóveda de techo para cuevas multibóveda
+    for (let i = 0; i < this.cuevas.length; i++) {
+      const cv = this.cuevas[i];
+      const q = this._consultarCueva(cv, pos.x, pos.z);
+      if (!q) continue;
+      if (pos.y < cv.y - 1.5 || pos.y >= cv.y + q.alto + 0.15) continue;
+
+      const enBocaEntrada = q.sDist < 0.75;
+      const enBocaSalida = cv.tunel && q.sDist > cv.longitudTotal - 0.75;
+      const limPared = Math.max(0.45, q.halfW - radio - 0.10);
+
+      // Paredes laterales curvas (y pared trasera en cuevas cerradas) — guía también las jambas de la boca hacia el interior
+      if (!enBocaEntrada && !enBocaSalida && q.dist > limPared && q.dist < q.halfW + 2.4) {
+        const invD = 1 / Math.max(1e-4, q.dist);
+        const nx = (q.px - pos.x) * invD;
+        const nz = (q.pz - pos.z) * invD;
+        const pen = q.dist - limPared;
+        pos.x += nx * pen;
+        pos.z += nz * pen;
+        if (vel) {
+          const vn = vel.x * nx + vel.z * nz;
+          if (vn < 0) { vel.x -= nx * vn; vel.z -= nz * vn; }
+        }
+        choco = true;
+      }
+
+      // Bóveda de techo arqueada: evita atravesar hacia arriba al saltar dentro
+      if (q.dist <= q.halfW + 0.35) {
+        const yTecho = this._altoTechoCueva(cv, q, 0);
+        if (pos.y + alto > yTecho) {
+          pos.y = Math.max(cv.y, yTecho - alto);
+          if (vel && vel.y > 0) vel.y = 0;
         }
       }
     }
@@ -601,10 +1168,19 @@ export class MundoSDK {
     const cerca = this.colisionadoresCerca(cx, cz, limT * 0.55 + 4);
     for (let i = 0; i < cerca.length; i++) {
       const c = cerca[i];
+      if (c.desactivado) continue;
       const hit = this._rayoColisionador(origen, dx, dy, dz, limT, c);
       if (hit && (!mejor || hit.distancia < mejor.distancia)) mejor = hit;
     }
     return mejor;
+  }
+
+  // Actualiza al vuelo la colisión física de las hojas de una puerta monumental sin reconstruir el índice espacial
+  actualizarEstadoPuerta(id, progreso) {
+    const p = this.puertas.get(id);
+    if (!p || !p.colHoja) return false;
+    p.colHoja.desactivado = (progreso >= 0.52);
+    return true;
   }
 
   _rayoColisionador(o, dx, dy, dz, maxT, c) {

@@ -244,15 +244,29 @@ export class ModoPrueba {
     this._snapCam = null;
 
     this.teclas = new Set();
+    this.joy = { x: 0, y: 0, activo: false, id: null };
+    this._tactilCorrer = false;
+    this._tactilMano = false;
+    this._tactilVisible = true;
+    try {
+      if (localStorage.getItem('escenarios.prueba.tactil') === '0') this._tactilVisible = false;
+    } catch (e) { /* nada */ }
+    this.luzNormal = true;
+    this._horaOriginal = null;
+    this.luzExplorador = new THREE.PointLight('#ffebd0', 0, 22, 1.55);
+    this.luzExplorador.visible = false;
     this._arrastre = null;
     this._ultimoTrigger = '';
     this._tBanner = 0;
+    this._puertaCercana = null;
+    this._ultimoTxtPuerta = '';
     this._hud = null;
+    this._tactilEl = null;
     this._desuscribir = null;
 
     this._onKeyDown = e => this._keyDown(e);
     this._onKeyUp = e => this._keyUp(e);
-    this._onBlur = () => this.teclas.clear();
+    this._onBlur = () => { this.teclas.clear(); this._resetTactil(); };
     this._onPointerDown = e => this._pointerDown(e);
     this._onPointerMove = e => this._pointerMove(e);
     this._onPointerUp = e => this._pointerUp(e);
@@ -299,9 +313,20 @@ export class ModoPrueba {
     this.enSuelo = true;
     this.volante = 0;
     this.velRueda = 0;
+    this._tactilCorrer = false;
+    this._puertaCercana = null;
+    this._ultimoTxtPuerta = '';
+    this._resetTactil();
 
     if (!this.personaje.parent) this.escena.scene.add(this.personaje);
     if (!this.vehiculo.parent) this.escena.scene.add(this.vehiculo);
+    if (!this.luzExplorador.parent) this.escena.scene.add(this.luzExplorador);
+    this._horaOriginal = this.escena.hora;
+    this._iluminacionOriginal = this.escena.getIluminacion ? this.escena.getIluminacion() : null;
+    this.luzNormal = true;
+    this._apoyoCueva = 0.0;
+    this._panelLuzAbierto = false;
+    this._aplicarLuzNormal();
     this._sincronizarModelo();
 
     // Escuchar eventos de volúmenes Trigger del SDK
@@ -324,17 +349,31 @@ export class ModoPrueba {
 
     this._crearHUD();
     this._posicionarCamara(1);
-    if (this.alAviso) this.alAviso('Modo Prueba activo · WASD mover · Ratón girar cámara · Tab cambiar a pie/vehículo · Esc salir');
+    if (this.alAviso) this.alAviso('Modo Prueba activo · Ruleta táctil o WASD para mover · Arrastra para girar cámara · Tab a pie/4×4');
   }
 
   detener() {
     if (!this.activo) return;
     this.activo = false;
     this.teclas.clear();
+    this._resetTactil();
     this._arrastre = null;
+    this._puertaCercana = null;
+    this._ultimoTxtPuerta = '';
 
     this.personaje.visible = false;
     this.vehiculo.visible = false;
+    this.luzExplorador.intensity = 0;
+    this.luzExplorador.visible = false;
+    if (this._iluminacionOriginal && this.escena && this.escena.setIluminacion) {
+      this.escena.setIluminacion(this._iluminacionOriginal, { persistir: false });
+      this._iluminacionOriginal = null;
+    }
+    if (this._horaOriginal != null && this.escena) {
+      this.escena.setHora(this._horaOriginal);
+      this._horaOriginal = null;
+    }
+    this._panelLuzAbierto = false;
     this.setDebug(false);
 
     if (this._desuscribir) { this._desuscribir(); this._desuscribir = null; }
@@ -351,6 +390,8 @@ export class ModoPrueba {
     }
 
     if (this._hud) { this._hud.remove(); this._hud = null; }
+    if (this._tactilEl) { this._tactilEl.remove(); this._tactilEl = null; }
+    this._refs = null;
 
     // Restaurar cámara exacta
     if (this._snapCam) {
@@ -367,10 +408,78 @@ export class ModoPrueba {
     if (this.alSalir) this.alSalir();
   }
 
+  _aplicarLuzNormal() {
+    if (!this.escena) return;
+    if (this.luzNormal) {
+      const h = this._horaOriginal != null ? this._horaOriginal : this.escena.hora;
+      if (h == null || h < 8.5 || h > 16.5) this.escena.setHora(11.5);
+      this.luzExplorador.visible = this._apoyoCueva > 0.01;
+    } else {
+      if (this._iluminacionOriginal && this.escena.setIluminacion) {
+        this.escena.setIluminacion(this._iluminacionOriginal, { persistir: false });
+      }
+      if (this._horaOriginal != null) this.escena.setHora(this._horaOriginal);
+      this.luzExplorador.intensity = 0;
+      this.luzExplorador.visible = false;
+    }
+    this._sincronizarPanelLuz();
+  }
+
+  setLuzNormal(v) {
+    this.luzNormal = !!v;
+    this._aplicarLuzNormal();
+    this._refrescarBotonesHUD();
+  }
+
+  setPanelLuzAbierto(v) {
+    this._panelLuzAbierto = !!v;
+    if (this._refs && this._refs.panelLuz) {
+      this._refs.panelLuz.hidden = !this._panelLuzAbierto;
+      if (this._panelLuzAbierto) this._sincronizarPanelLuz();
+    }
+    this._refrescarBotonesHUD();
+  }
+
+  _sincronizarPanelLuz() {
+    if (!this._refs || !this._refs.slHora || !this.escena) return;
+    const h = this.escena.hora != null ? this.escena.hora : 12;
+    const il = this.escena.getIluminacion ? this.escena.getIluminacion() : { exposicion: 1, intensidadAmbiente: 1 };
+    const hh = Math.floor(h), mm = Math.round((h - hh) * 60) % 60;
+    this._refs.slHora.value = h;
+    this._refs.valHora.textContent = hh + ':' + String(mm).padStart(2, '0');
+    this._refs.slExp.value = il.exposicion;
+    this._refs.valExp.textContent = Math.round(il.exposicion * 100) + '%';
+    this._refs.slAmb.value = il.intensidadAmbiente;
+    this._refs.valAmb.textContent = Math.round(il.intensidadAmbiente * 100) + '%';
+    this._refs.slLinterna.value = this._apoyoCueva;
+    this._refs.valLinterna.textContent = this._apoyoCueva <= 0.01 ? '0% (solo puerta/antorchas)' : Math.round(this._apoyoCueva * 100) + '%';
+  }
+
+  _resetTactil() {
+    this.joy.x = 0;
+    this.joy.y = 0;
+    this.joy.activo = false;
+    this.joy.id = null;
+    this._tactilMano = false;
+    if (this._refs && this._refs.palanca) this._refs.palanca.style.transform = '';
+    if (this._refs && this._refs.ruleta) this._refs.ruleta.classList.remove('activa');
+    if (this._refs && this._refs.btnAccion1) this._refs.btnAccion1.classList.remove('activa');
+  }
+
+  setTactilVisible(v) {
+    this._tactilVisible = !!v;
+    try { localStorage.setItem('escenarios.prueba.tactil', this._tactilVisible ? '1' : '0'); } catch (e) { /* nada */ }
+    if (!this._tactilVisible) this._resetTactil();
+    if (this._tactilEl) this._tactilEl.hidden = !this._tactilVisible;
+    this._refrescarBotonesHUD();
+  }
+
   setTipo(t) {
     this.tipo = t === 'vehiculo' ? 'vehiculo' : 'personaje';
     this.vel.set(0, 0, 0);
     this.volante = 0;
+    this._tactilMano = false;
+    this._tactilCorrer = false;
     if (this.tipo !== 'vehiculo' && this.escena && this.escena.audio) this.escena.audio.silenciarMotor();
     this._sincronizarModelo();
     this._refrescarBotonesHUD();
@@ -422,13 +531,14 @@ export class ModoPrueba {
     const k = e.key.toLowerCase();
     if (k === 'escape') { e.preventDefault(); e.stopPropagation(); this.detener(); return; }
     if (k === 'tab') { e.preventDefault(); this.setTipo(this.tipo === 'personaje' ? 'vehiculo' : 'personaje'); return; }
+    if (k === 'e') { e.preventDefault(); this._interactuarPuerta(); return; }
     if (k === ' ') { this.saltoBuf = 0.16; e.preventDefault(); }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
     this.teclas.add(k);
   }
   _keyUp(e) { this.teclas.delete(e.key.toLowerCase()); }
   _pointerDown(e) {
-    if (!this.activo) return;
+    if (!this.activo || this._arrastre) return;
     this._arrastre = { id: e.pointerId, x: e.clientX, y: e.clientY };
     try { this.domCanvas.setPointerCapture(e.pointerId); } catch (err) { /* nada */ }
   }
@@ -461,8 +571,26 @@ export class ModoPrueba {
       }
     }
 
+    // Interacción, proximidad de runas y apertura automática de puertas monumentales
+    this._actualizarPuertas();
+
     // Cámara suave con amortiguación exponencial
     this._posicionarCamara(dt);
+
+    // Luz de apoyo graduable del explorador dentro de cuevas (0% = solo puerta y antorchas; 100% = inspección clara)
+    if (this.luzExplorador) {
+      const enCueva = !!(this.superficieActual && this.superficieActual.enCueva) ||
+        !!(sdk.estaEnCueva && sdk.estaEnCueva(this.pos.x, this.pos.y + 0.8, this.pos.z, 2.2));
+      this.luzExplorador.position.set(
+        this.pos.x + Math.sin(this.camYaw) * 0.9,
+        this.pos.y + (this.tipo === 'vehiculo' ? 2.8 : 2.3),
+        this.pos.z + Math.cos(this.camYaw) * 0.9
+      );
+      const objInt = (enCueva && this._apoyoCueva > 0.01) ? (22.0 * this._apoyoCueva) : 0.0;
+      const kLuz = 1 - Math.exp(-6 * dt);
+      this.luzExplorador.intensity += (objInt - this.luzExplorador.intensity) * kLuz;
+      this.luzExplorador.visible = this.luzExplorador.intensity > 0.05;
+    }
 
     // Foco de sombras CSM alrededor del actor
     this.escena.setFoco(this.pos.x, this.pos.z, this.tipo === 'vehiculo' ? 110 : 70);
@@ -475,21 +603,83 @@ export class ModoPrueba {
     this._actualizarLecturasHUD();
   }
 
+  _actualizarPuertas() {
+    if (!this.escena || !this.escena.objetos) return;
+    let mejor = null;
+    let mejorDist = Infinity;
+    for (const wrap of this.escena.objetos.values()) {
+      const grp = wrap && wrap.children && wrap.children[0];
+      if (!grp || !grp.userData || !grp.userData.esPuertaMonumental) continue;
+      const est = grp.userData.puertaEstado;
+      if (!est) continue;
+      const dx = this.pos.x - wrap.position.x;
+      const dz = this.pos.z - wrap.position.z;
+      const dy = Math.abs((this.pos.y + 1.0) - (wrap.position.y + est.alto * 0.35));
+      const escS = wrap.scale ? wrap.scale.x : 1;
+      const radio = (est.radioInteraccion || 6.5) * escS;
+      const distXZ = Math.hypot(dx, dz);
+      const dist = Math.hypot(distXZ, Math.max(0, dy - est.alto * 0.5));
+      const prox = THREE.MathUtils.clamp(1 - (dist - 2.0) / Math.max(3.5, radio * 1.45), 0, 1);
+      if (typeof grp.userData.setProximidad === 'function') grp.userData.setProximidad(prox);
+
+      if (est.modoApertura === 'automatica') {
+        if (dist < radio && !est.abierta) grp.userData.setAbierta(true, false);
+        else if (dist > radio * 1.48 && est.abierta) grp.userData.setAbierta(false, false);
+      } else if (est.modoApertura === 'manual' && dist < radio && dist < mejorDist) {
+        mejor = grp;
+        mejorDist = dist;
+      }
+    }
+
+    this._puertaCercana = mejor;
+    const btn = this._refs && this._refs.btnPuerta;
+    if (!btn) return;
+    if (mejor && mejor.userData && mejor.userData.puertaEstado) {
+      const est = mejor.userData.puertaEstado;
+      const accion = est.abierta ? 'Cerrar' : 'Abrir';
+      const txt = `🚪 [E] ${accion} ${est.nombre || 'Puerta'}`;
+      if (this._ultimoTxtPuerta !== txt) {
+        btn.textContent = txt;
+        this._ultimoTxtPuerta = txt;
+      }
+      if (btn.hidden) btn.hidden = false;
+    } else if (!btn.hidden) {
+      btn.hidden = true;
+      this._ultimoTxtPuerta = '';
+    }
+  }
+
+  _interactuarPuerta() {
+    const grp = this._puertaCercana;
+    if (!grp || !grp.userData || typeof grp.userData.alternar !== 'function') return;
+    const est = grp.userData.puertaEstado;
+    if (!est || est.modoApertura === 'cerrada') return;
+    grp.userData.alternar();
+    this._ultimoTrigger = `🚪 ${est.abierta ? 'Abriendo' : 'Cerrando'} ${est.nombre || 'Puerta monumental'}`;
+    this._tBanner = 2.0;
+    this._refrescarBannerHUD();
+    this._ultimoTxtPuerta = '';
+    this._actualizarPuertas();
+  }
+
   _actualizarPersonaje(dt, sdk) {
-    const fwd = (this.teclas.has('w') || this.teclas.has('arrowup') ? 1 : 0) - (this.teclas.has('s') || this.teclas.has('arrowdown') ? 1 : 0);
-    const lat = (this.teclas.has('d') || this.teclas.has('arrowright') ? 1 : 0) - (this.teclas.has('a') || this.teclas.has('arrowleft') ? 1 : 0);
-    const correr = this.teclas.has('shift');
+    const keyFwd = (this.teclas.has('w') || this.teclas.has('arrowup') ? 1 : 0) - (this.teclas.has('s') || this.teclas.has('arrowdown') ? 1 : 0);
+    const keyLat = (this.teclas.has('d') || this.teclas.has('arrowright') ? 1 : 0) - (this.teclas.has('a') || this.teclas.has('arrowleft') ? 1 : 0);
+    const fwd = THREE.MathUtils.clamp(keyFwd - this.joy.y, -1, 1);
+    const lat = THREE.MathUtils.clamp(keyLat + this.joy.x, -1, 1);
+    const correr = this.teclas.has('shift') || this._tactilCorrer;
 
     // Dirección en el plano XZ respecto a camYaw (camYaw 0 mira hacia +Z)
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
     const rx = -fz, rz = fx;
     let mx = fx * fwd + rx * lat, mz = fz * fwd + rz * lat;
     const ml = Math.hypot(mx, mz);
+    const mag = Math.min(1, ml);
     if (ml > 1e-4) { mx /= ml; mz /= ml; }
 
     const sup = this.superficieActual;
     const modAgua = (sup && sup.enAgua) ? Math.max(0.45, 1 - sup.profundidadAgua * 0.35) : 1;
-    const velMax = (correr ? 10.5 : 5.6) * modAgua;
+    const velMax = (correr ? 10.5 : 5.6) * modAgua * mag;
     const grip = sup ? sup.grip : 0.85;
     const acel = (this.enSuelo ? 18 * grip : 6);
 
@@ -564,11 +754,16 @@ export class ModoPrueba {
   }
 
   _actualizarVehiculo(dt, sdk) {
-    const gas = (this.teclas.has('w') || this.teclas.has('arrowup') ? 1 : 0);
-    const freno = (this.teclas.has('s') || this.teclas.has('arrowdown') ? 1 : 0);
-    const giro = (this.teclas.has('a') || this.teclas.has('arrowleft') ? 1 : 0) - (this.teclas.has('d') || this.teclas.has('arrowright') ? 1 : 0);
-    const mano = this.teclas.has(' ');
-    const turbo = this.teclas.has('shift');
+    const keyGas = (this.teclas.has('w') || this.teclas.has('arrowup') ? 1 : 0);
+    const keyFreno = (this.teclas.has('s') || this.teclas.has('arrowdown') ? 1 : 0);
+    const keyGiro = (this.teclas.has('a') || this.teclas.has('arrowleft') ? 1 : 0) - (this.teclas.has('d') || this.teclas.has('arrowright') ? 1 : 0);
+    const joyGas = this.joy.activo && this.joy.y < -0.10 ? Math.min(1, (-this.joy.y - 0.10) / 0.90) : 0;
+    const joyFreno = this.joy.activo && this.joy.y > 0.12 ? Math.min(1, (this.joy.y - 0.12) / 0.88) : 0;
+    const gas = Math.max(keyGas, joyGas);
+    const freno = Math.max(keyFreno, joyFreno);
+    const giro = THREE.MathUtils.clamp(keyGiro - this.joy.x, -1, 1);
+    const mano = this.teclas.has(' ') || this._tactilMano;
+    const turbo = this.teclas.has('shift') || this._tactilCorrer;
 
     const sup = this.superficieActual || sdk.consultarPunto(this.pos.x, this.pos.z);
     const grip = sup.grip || 0.75;
@@ -582,10 +777,10 @@ export class ModoPrueba {
 
     // Aceleración / freno / marcha atrás según agarre real de la superficie
     const empuje = (turbo ? 24 : 17.5) * (0.55 + 0.55 * grip);
-    if (gas) vFwd += empuje * dt;
-    if (freno) {
-      if (vFwd > 1.2) vFwd = Math.max(0, vFwd - 28 * grip * dt);
-      else vFwd -= 11 * dt;
+    if (gas > 0) vFwd += empuje * gas * dt;
+    if (freno > 0) {
+      if (vFwd > 1.2) vFwd = Math.max(0, vFwd - 28 * grip * freno * dt);
+      else vFwd -= 11 * freno * dt;
     }
     if (mano) vFwd *= Math.exp(-5.5 * dt);
 
@@ -671,10 +866,17 @@ export class ModoPrueba {
   }
 
   _posicionarCamara(dt) {
-    const dist = this.tipo === 'vehiculo' ? 8.2 : 5.2;
-    const altObj = this.tipo === 'vehiculo' ? 1.7 : 1.5;
-    const horiz = Math.cos(this.camPitch) * dist;
-    const vert = Math.sin(this.camPitch) * dist;
+    const sdk = this.escena && this.escena.sdk;
+    const enCuevaJug = sdk && sdk.estaEnCueva ? sdk.estaEnCueva(this.pos.x, this.pos.y + 0.6, this.pos.z, 1.8) : null;
+    const dist = enCuevaJug
+      ? (this.tipo === 'vehiculo' ? 5.0 : 3.2)
+      : (this.tipo === 'vehiculo' ? 8.2 : 5.2);
+    const altObj = enCuevaJug
+      ? (this.tipo === 'vehiculo' ? 1.45 : 1.35)
+      : (this.tipo === 'vehiculo' ? 1.7 : 1.5);
+    const pitchUso = enCuevaJug ? THREE.MathUtils.clamp(this.camPitch, -0.25, 0.36) : this.camPitch;
+    const horiz = Math.cos(pitchUso) * dist;
+    const vert = Math.sin(pitchUso) * dist;
 
     _camObj.set(
       this.pos.x - Math.sin(this.camYaw) * horiz,
@@ -682,9 +884,30 @@ export class ModoPrueba {
       this.pos.z - Math.cos(this.camYaw) * horiz
     );
 
-    // Evitar que la cámara se entierre bajo el terreno
-    const sueloCam = window.Escenario.sueloEn(this.escena.esc, _camObj.x, _camObj.z) + 0.8;
-    if (_camObj.y < sueloCam) _camObj.y = sueloCam;
+    const enCuevaCam = sdk && sdk.estaEnCueva ? sdk.estaEnCueva(_camObj.x, _camObj.y, _camObj.z, 2.2) : null;
+    if (enCuevaCam) {
+      // Mantener la cámara dentro de las paredes y bóveda de la cueva, nunca sobre la montaña
+      const q = enCuevaCam.q;
+      const limCam = Math.max(0.4, q.halfW - 0.55);
+      if (q.sDist >= 0.6 && q.dist > limCam) {
+        const inv = 1 / Math.max(1e-4, q.dist);
+        _camObj.x = q.px + (_camObj.x - q.px) * inv * limCam;
+        _camObj.z = q.pz + (_camObj.z - q.pz) * inv * limCam;
+      }
+      _camObj.y = THREE.MathUtils.clamp(_camObj.y, enCuevaCam.ySuelo + 0.55, Math.max(enCuevaCam.ySuelo + 1.1, enCuevaCam.yTecho - 0.42));
+    } else if (enCuevaJug) {
+      // Cruzando el umbral de la boca: no subir por el acantilado que corona el portal
+      const sueloCam = window.Escenario.sueloEn(this.escena.esc, _camObj.x, _camObj.z) + 0.65;
+      if (sueloCam < enCuevaJug.yTecho + 1.2) {
+        if (_camObj.y < sueloCam) _camObj.y = sueloCam;
+      } else {
+        _camObj.y = THREE.MathUtils.clamp(_camObj.y, enCuevaJug.ySuelo + 0.65, Math.max(enCuevaJug.ySuelo + 1.2, enCuevaJug.yTecho - 0.35));
+      }
+    } else {
+      // Exterior: evitar que la cámara se entierre bajo el terreno
+      const sueloCam = window.Escenario.sueloEn(this.escena.esc, _camObj.x, _camObj.z) + 0.8;
+      if (_camObj.y < sueloCam) _camObj.y = sueloCam;
+    }
 
     _camLook.set(this.pos.x, this.pos.y + altObj, this.pos.z);
 
@@ -698,20 +921,31 @@ export class ModoPrueba {
   }
 
   // -------------------------------------------------------------------------
-  // HUD inferior compacto (sin tapar el centro 3D, sin backdrop-filter)
+  // HUD compacto + Ruleta táctil analógica y botones de acción
   // -------------------------------------------------------------------------
   _crearHUD() {
     if (this._hud) this._hud.remove();
+    if (this._tactilEl) this._tactilEl.remove();
+    const padre = this.contenedor || document.body;
+
     const hud = document.createElement('div');
     hud.id = 'prueba-hud';
-    hud.style.cssText = 'position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:35;display:flex;flex-direction:column;align-items:center;gap:6px;max-width:min(760px,94vw);pointer-events:none;font:13px/1.3 system-ui,sans-serif;';
 
     const banner = document.createElement('div');
     banner.className = 'prueba-banner';
-    banner.style.cssText = 'display:none;background:rgba(16,26,38,0.94);border:1px solid #3fa7d6;color:#d6f0ff;padding:6px 14px;border-radius:8px;font-weight:600;white-space:nowrap;';
+
+    const btnPuerta = document.createElement('button');
+    btnPuerta.type = 'button';
+    btnPuerta.className = 'prueba-puerta-btn';
+    btnPuerta.hidden = true;
+    btnPuerta.addEventListener('pointerdown', e => e.stopPropagation());
+    btnPuerta.addEventListener('click', e => {
+      e.stopPropagation();
+      this._interactuarPuerta();
+    });
 
     const dock = document.createElement('div');
-    dock.style.cssText = 'pointer-events:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;background:rgba(15,19,26,0.92);border:1px solid #2f3a48;border-radius:12px;padding:7px 12px;color:#e6ebf2;box-shadow:0 8px 24px rgba(0,0,0,0.45);';
+    dock.className = 'prueba-dock';
 
     const btnPie = document.createElement('button');
     btnPie.textContent = '🚶 A pie';
@@ -724,8 +958,18 @@ export class ModoPrueba {
     btnCoche.addEventListener('click', () => this.setTipo('vehiculo'));
 
     const datos = document.createElement('div');
-    datos.style.cssText = 'display:flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums;color:#c9d3df;padding:0 4px;';
+    datos.className = 'prueba-datos';
     datos.innerHTML = '<span data-k="vel">0 km/h</span><span>·</span><span data-k="sup">—</span><span>·</span><span data-k="alt">0 m</span>';
+
+    const btnRuleta = document.createElement('button');
+    btnRuleta.textContent = '🕹 Ruleta';
+    btnRuleta.title = 'Mostrar u ocultar la ruleta táctil y botones en pantalla';
+    btnRuleta.addEventListener('click', () => this.setTactilVisible(!this._tactilVisible));
+
+    const btnLuz = document.createElement('button');
+    btnLuz.textContent = '☀ Luz';
+    btnLuz.title = 'Graduar iluminación en vivo (hora, brillo, ambiente y luz en cuevas)';
+    btnLuz.addEventListener('click', () => this.setPanelLuzAbierto(!this._panelLuzAbierto));
 
     const btnDebug = document.createElement('button');
     btnDebug.textContent = '🧊 Colisionadores';
@@ -745,11 +989,206 @@ export class ModoPrueba {
     btnSalir.title = 'Volver al editor (Esc)';
     btnSalir.addEventListener('click', () => this.detener());
 
-    dock.append(btnPie, btnCoche, datos, btnDebug, btnAudio, btnSalir);
-    hud.append(banner, dock);
-    (this.contenedor || document.body).appendChild(hud);
+    // Panel compacto desplegable de graduación de iluminación en vivo
+    const panelLuz = document.createElement('div');
+    panelLuz.className = 'prueba-luz-panel';
+    panelLuz.hidden = !this._panelLuzAbierto;
+    const detenerProp = e => e.stopPropagation();
+    panelLuz.addEventListener('pointerdown', detenerProp);
+    panelLuz.addEventListener('pointermove', detenerProp);
+
+    const crearFilaLuz = (etiqueta, min, max, step, valInit, onInput) => {
+      const fila = document.createElement('div');
+      fila.className = 'prueba-luz-fila';
+      const lab = document.createElement('label');
+      lab.textContent = etiqueta;
+      const val = document.createElement('span');
+      val.className = 'val';
+      const inp = document.createElement('input');
+      inp.type = 'range';
+      inp.min = String(min);
+      inp.max = String(max);
+      inp.step = String(step);
+      inp.value = String(valInit);
+      inp.addEventListener('input', () => onInput(parseFloat(inp.value)));
+      fila.append(lab, val, inp);
+      return { fila, inp, val };
+    };
+
+    const fHora = crearFilaLuz('Hora del día', 0, 24, 0.2, this.escena.hora || 11.5, v => {
+      this.escena.setHora(v);
+      this._sincronizarPanelLuz();
+    });
+    const fExp = crearFilaLuz('Brillo general', 0.35, 1.9, 0.05, 1.0, v => {
+      if (this.escena.setIluminacion) this.escena.setIluminacion({ exposicion: v }, { persistir: false });
+      this._sincronizarPanelLuz();
+    });
+    const fAmb = crearFilaLuz('Luz ambiental', 0, 2.0, 0.05, 1.0, v => {
+      if (this.escena.setIluminacion) this.escena.setIluminacion({ intensidadAmbiente: v }, { persistir: false });
+      this._sincronizarPanelLuz();
+    });
+    const fLint = crearFilaLuz('Apoyo en cuevas', 0, 1.0, 0.05, this._apoyoCueva, v => {
+      this._apoyoCueva = v;
+      this._sincronizarPanelLuz();
+    });
+
+    const filaPre = document.createElement('div');
+    filaPre.className = 'prueba-luz-presets';
+    const mkPre = (txt, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = txt;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    filaPre.append(
+      mkPre('🔥 Solo puerta y antorchas', () => {
+        this._apoyoCueva = 0;
+        if (this.escena.setIluminacion) this.escena.setIluminacion({ exposicion: 1.0, intensidadAmbiente: 1.0 }, { persistir: false });
+        if ((this.escena.hora || 0) < 8.5 || (this.escena.hora || 0) > 16.5) this.escena.setHora(11.5);
+        this._sincronizarPanelLuz();
+      }),
+      mkPre('☀ Día claro', () => {
+        this._apoyoCueva = 0.45;
+        if (this.escena.setIluminacion) this.escena.setIluminacion({ exposicion: 1.1, intensidadAmbiente: 1.15 }, { persistir: false });
+        this.escena.setHora(12.0);
+        this._sincronizarPanelLuz();
+      }),
+      mkPre('↺ Escena', () => {
+        this._apoyoCueva = 0;
+        if (this._iluminacionOriginal && this.escena.setIluminacion) this.escena.setIluminacion(this._iluminacionOriginal, { persistir: false });
+        if (this._horaOriginal != null) this.escena.setHora(this._horaOriginal);
+        this._sincronizarPanelLuz();
+      })
+    );
+    panelLuz.append(fHora.fila, fExp.fila, fAmb.fila, fLint.fila, filaPre);
+
+    dock.append(btnPie, btnCoche, datos, btnRuleta, btnLuz, btnDebug, btnAudio, btnSalir);
+    hud.append(banner, btnPuerta, panelLuz, dock);
+    padre.appendChild(hud);
     this._hud = hud;
-    this._refs = { banner, btnPie, btnCoche, btnDebug, btnAudio, vel: datos.querySelector('[data-k="vel"]'), sup: datos.querySelector('[data-k="sup"]'), alt: datos.querySelector('[data-k="alt"]') };
+
+    // Capa de controles táctiles: ruleta analógica a la izquierda + acciones a la derecha
+    const tactil = document.createElement('div');
+    tactil.id = 'prueba-tactil';
+    tactil.hidden = !this._tactilVisible;
+
+    const ruleta = document.createElement('div');
+    ruleta.className = 'prueba-ruleta';
+    ruleta.setAttribute('aria-label', 'Ruleta táctil de movimiento');
+    ruleta.innerHTML = '<span class="marca n">▲</span><span class="marca s">▼</span><span class="marca o">◄</span><span class="marca e">►</span>';
+    const palanca = document.createElement('div');
+    palanca.className = 'prueba-palanca';
+    ruleta.appendChild(palanca);
+
+    const moverRuleta = e => {
+      const r = ruleta.getBoundingClientRect();
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      const R = Math.max(20, r.width * 0.44);
+      let dx = e.clientX - cx;
+      let dy = e.clientY - cy;
+      const d = Math.hypot(dx, dy);
+      if (d > R) { dx *= R / d; dy *= R / d; }
+      palanca.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      const nx = dx / R;
+      const ny = dy / R;
+      const mag = Math.hypot(nx, ny);
+      if (mag < 0.08) {
+        this.joy.x = 0;
+        this.joy.y = 0;
+      } else {
+        const esc = (mag - 0.08) / 0.92;
+        this.joy.x = (nx / mag) * esc;
+        this.joy.y = (ny / mag) * esc;
+      }
+      this.joy.activo = true;
+    };
+
+    ruleta.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.joy.id = e.pointerId;
+      try { ruleta.setPointerCapture(e.pointerId); } catch (err) { /* nada */ }
+      ruleta.classList.add('activa');
+      moverRuleta(e);
+    });
+    ruleta.addEventListener('pointermove', e => {
+      if (e.pointerId !== this.joy.id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      moverRuleta(e);
+    });
+    const soltarRuleta = e => {
+      if (e.pointerId !== this.joy.id) return;
+      e.stopPropagation();
+      this.joy.id = null;
+      this.joy.x = 0;
+      this.joy.y = 0;
+      this.joy.activo = false;
+      palanca.style.transform = '';
+      ruleta.classList.remove('activa');
+    };
+    ruleta.addEventListener('pointerup', soltarRuleta);
+    ruleta.addEventListener('pointercancel', soltarRuleta);
+    ruleta.addEventListener('contextmenu', e => e.preventDefault());
+
+    // Botones de acción en esquina inferior derecha (Saltar/Correr a pie · Freno/Turbo en 4×4)
+    const acciones = document.createElement('div');
+    acciones.className = 'prueba-acciones';
+
+    const btnAccion2 = document.createElement('button');
+    btnAccion2.type = 'button';
+    btnAccion2.className = 'prueba-accion-btn';
+    btnAccion2.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      this._tactilCorrer = !this._tactilCorrer;
+      this._refrescarBotonesHUD();
+    });
+    btnAccion2.addEventListener('contextmenu', e => e.preventDefault());
+
+    const btnAccion1 = document.createElement('button');
+    btnAccion1.type = 'button';
+    btnAccion1.className = 'prueba-accion-btn';
+    let idAcc1 = null;
+    btnAccion1.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      idAcc1 = e.pointerId;
+      try { btnAccion1.setPointerCapture(e.pointerId); } catch (err) { /* nada */ }
+      btnAccion1.classList.add('activa');
+      if (this.tipo === 'personaje') this.saltoBuf = 0.16;
+      else this._tactilMano = true;
+    });
+    const soltarAcc1 = e => {
+      if (e.pointerId !== idAcc1) return;
+      e.stopPropagation();
+      idAcc1 = null;
+      this._tactilMano = false;
+      btnAccion1.classList.remove('activa');
+    };
+    btnAccion1.addEventListener('pointerup', soltarAcc1);
+    btnAccion1.addEventListener('pointercancel', soltarAcc1);
+    btnAccion1.addEventListener('contextmenu', e => e.preventDefault());
+
+    acciones.append(btnAccion2, btnAccion1);
+    tactil.append(ruleta, acciones);
+    padre.appendChild(tactil);
+    this._tactilEl = tactil;
+
+    this._refs = {
+      banner, btnPuerta, panelLuz, btnPie, btnCoche, btnRuleta, btnLuz, btnDebug, btnAudio,
+      slHora: fHora.inp, valHora: fHora.val,
+      slExp: fExp.inp, valExp: fExp.val,
+      slAmb: fAmb.inp, valAmb: fAmb.val,
+      slLinterna: fLint.inp, valLinterna: fLint.val,
+      ruleta, palanca, btnAccion1, btnAccion2,
+      vel: datos.querySelector('[data-k="vel"]'),
+      sup: datos.querySelector('[data-k="sup"]'),
+      alt: datos.querySelector('[data-k="alt"]')
+    };
+    this._sincronizarPanelLuz();
     this._refrescarBotonesHUD();
   }
 
@@ -757,10 +1196,26 @@ export class ModoPrueba {
     if (!this._refs) return;
     this._refs.btnPie.className = this.tipo === 'personaje' ? 'activa' : '';
     this._refs.btnCoche.className = this.tipo === 'vehiculo' ? 'activa' : '';
+    this._refs.btnRuleta.className = this._tactilVisible ? 'activa' : '';
+    if (this._refs.btnLuz) {
+      this._refs.btnLuz.className = this._panelLuzAbierto ? 'activa' : '';
+      this._refs.btnLuz.textContent = '☀ Luz';
+    }
     this._refs.btnDebug.className = this.verDebug ? 'activa' : '';
     const on = !!(this.escena && this.escena.audio && this.escena.audio.activo);
     this._refs.btnAudio.textContent = on ? '🔊 Audio' : '🔇 Audio';
     this._refs.btnAudio.className = on ? 'activa' : '';
+    if (this._refs.btnAccion1) {
+      this._refs.btnAccion1.innerHTML = this.tipo === 'personaje'
+        ? '⬆<small>Saltar</small>'
+        : '🛑<small>Freno</small>';
+    }
+    if (this._refs.btnAccion2) {
+      this._refs.btnAccion2.innerHTML = this.tipo === 'personaje'
+        ? '🏃<small>Correr</small>'
+        : '🔥<small>Turbo</small>';
+      this._refs.btnAccion2.classList.toggle('activa', this._tactilCorrer);
+    }
   }
 
   _refrescarBannerHUD() {

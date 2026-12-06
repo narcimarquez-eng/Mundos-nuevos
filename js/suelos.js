@@ -252,7 +252,13 @@ export function materialTerreno(suelos, mezcla, esc, opts) {
     uRuptura: { value: 1 },
     uReboteActivo: { value: 1 },
     uDirSol: { value: new THREE.Vector3(0.3, 0.8, 0.3) },
-    uRebote: { value: new THREE.Color('#5a4636') }
+    uRebote: { value: new THREE.Color('#5a4636') },
+    uNumCuevas: { value: 0 },
+    uCuevaPos: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uCuevaDim: { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, 1, 1, 0)) },
+    uNumCuevaCams: { value: 0 },
+    uCuevaCamPos: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 1)) },
+    uCuevaCamH: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }
   };
   m.userData.u = u;
   m.onBeforeCompile = sh => {
@@ -263,6 +269,12 @@ export function materialTerreno(suelos, mezcla, esc, opts) {
       uniform highp sampler2DArray uMezcla;
       uniform highp sampler2DArray uCapasNorm;
       uniform float uTam, uRes, uEscala, uTiempo, uSombraNubes, uPbrActivo, uRuptura, uReboteActivo;
+      uniform highp float uNumCuevas;
+      uniform highp vec4 uCuevaPos[8];
+      uniform highp vec4 uCuevaDim[8];
+      uniform highp float uNumCuevaCams;
+      uniform highp vec4 uCuevaCamPos[24];
+      uniform highp vec4 uCuevaCamH[6];
       uniform vec3 uDirSol, uRebote;
       vec3 tNormPert;
       float tRoughPbr;
@@ -277,6 +289,44 @@ export function materialTerreno(suelos, mezcla, esc, opts) {
       }
     ` + sh.fragmentShader
       .replace('#include <map_fragment>', `
+      if (uNumCuevas > 0.5) {
+        for (int ci = 0; ci < 8; ci++) {
+          if (float(ci) >= uNumCuevas) break;
+          highp vec4 cp = uCuevaPos[ci];
+          highp vec4 cd = uCuevaDim[ci];
+          highp vec2 dC = vPosMundo.xz - cp.xz;
+          highp float cs = cos(cp.w), sn = sin(cp.w);
+          highp float lx = dC.x * cs - dC.y * sn;
+          highp float lz = dC.x * sn + dC.y * cs;
+          highp float zMin = cd.w > 0.5 ? (-cd.z - 0.85) : (-cd.z + 0.35);
+          if (lz <= 1.65 && lz >= zMin && abs(lx) < cd.x * 1.04) {
+            highp float uC = lx / max(0.5, cd.x * 1.04);
+            highp float yTecho = cd.w > 1.5
+              ? (cp.y + cd.y * (0.64 + 0.42 * pow(max(0.0, 1.0 - abs(uC)), 0.72)))
+              : (cp.y + cd.y * 1.06 * pow(max(0.0, 1.0 - uC * uC), 0.50));
+            if (vPosMundo.y >= cp.y - 0.85 && vPosMundo.y <= yTecho) discard;
+          }
+        }
+      }
+      if (uNumCuevaCams > 0.5) {
+        for (int ci = 0; ci < 24; ci++) {
+          if (float(ci) >= uNumCuevaCams) break;
+          highp vec4 cc = uCuevaCamPos[ci];
+          highp float dd = length(vPosMundo.xz - cc.xz);
+          if (dd < cc.w * 1.04) {
+            highp float uR = dd / max(0.5, cc.w * 1.04);
+            int pIdx = ci / 4;
+            int sub = ci - pIdx * 4;
+            highp vec4 hPack = uCuevaCamH[pIdx];
+            highp float rawH = sub == 0 ? hPack.x : (sub == 1 ? hPack.y : (sub == 2 ? hPack.z : hPack.w));
+            highp float hCam = abs(rawH);
+            highp float yT = rawH < 0.0
+              ? (cc.y + hCam * (0.66 + 0.40 * pow(max(0.0, 1.0 - uR), 0.72)))
+              : (cc.y + hCam * 1.05 * pow(max(0.0, 1.0 - uR * uR), 0.48));
+            if (vPosMundo.y >= cc.y - 0.85 && vPosMundo.y <= yT) discard;
+          }
+        }
+      }
       tNormPert = vec3(0.0);
       tRoughPbr = 0.94;
       {
@@ -442,7 +492,7 @@ export function materialTerreno(suelos, mezcla, esc, opts) {
       }
       #endif`);
   };
-  m.customProgramCacheKey = () => 'terreno-triplanar-pbr-9' + (baja ? 'b' : '');
+  m.customProgramCacheKey = () => 'terreno-triplanar-pbr-11' + (baja ? 'b' : '');
   return m;
 }
 

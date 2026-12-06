@@ -21,7 +21,8 @@ const MAPA_N = THREE.ShaderChunk.normal_fragment_maps.replace(
   'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
   `vec3 n1 = texture2D( normalMap, vNormalMapUv + uFlujo * uTiempoAgua * 0.11 ).xyz * 2.0 - 1.0;
    vec3 n2 = texture2D( normalMap, vNormalMapUv * 2.7 + vec2(0.37, 0.11) + uFlujo.yx * uTiempoAgua * 0.05 + uFlujo * uTiempoAgua * 0.21 ).xyz * 2.0 - 1.0;
-   vec3 mapN = normalize( vec3( n1.xy + n2.xy * 0.6, n1.z * n2.z ) );`);
+   float turbRap = 1.0 + clamp(vRapido, 0.0, 1.5) * 1.45;
+   vec3 mapN = normalize( vec3( (n1.xy + n2.xy * 0.65) * turbRap, max(0.15, n1.z * n2.z) ) );`);
 
 // opts: { colorSomero, colorHondo, flujo: [x, y] (dirección de las ondas en uv; los ríos, río abajo) }
 export function materialAgua(opts) {
@@ -43,12 +44,12 @@ export function materialAgua(opts) {
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
     if (!baja) sh.defines = Object.assign(sh.defines || {}, { AGUA_DETALLE: 1 });
-    sh.vertexShader = 'attribute float aProf;\nattribute float aOrilla;\nvarying float vProf;\nvarying float vOrilla;\nvarying vec3 vPosAgua;\n' + sh.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vProf = aProf; vOrilla = aOrilla;')
+    sh.vertexShader = 'attribute float aProf;\nattribute float aOrilla;\nattribute float aRapido;\nvarying float vProf;\nvarying float vOrilla;\nvarying float vRapido;\nvarying vec3 vPosAgua;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vProf = aProf; vOrilla = aOrilla; vRapido = aRapido;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vPosAgua = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = `uniform float uTiempoAgua; uniform vec2 uFlujo; uniform vec3 uSomero; uniform vec3 uHondo; uniform float uHondura;
       uniform vec3 uDirSol, uColorSol;
-      varying float vProf; varying float vOrilla; varying vec3 vPosAgua;
+      varying float vProf; varying float vOrilla; varying float vRapido; varying vec3 vPosAgua;
       float ruidoAgua(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
         float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
@@ -77,6 +78,19 @@ export function materialAgua(opts) {
           float esp = banda * hilo;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.92), esp * 0.45);
           diffuseColor.a = max(diffuseColor.a, esp * 0.5);
+          // Rápidos, espuma turbulenta y remolinos alrededor de rocas sumergidas/emergentes (vRapido > 0)
+          float rap = clamp(vRapido, 0.0, 1.35);
+          if (rap > 0.01) {
+            vec2 pRap = vPosAgua.xz * 1.65 + uFlujo * uTiempoAgua * 1.35;
+            float nA = ruidoAgua(pRap);
+            float nB = ruidoAgua(vPosAgua.xz * 3.4 - uFlujo.yx * uTiempoAgua * 0.95 + vec2(nA * 1.6, -nA * 1.3));
+            float remolino = smoothstep(0.32, 0.76, nA * 0.52 + nB * 0.58);
+            float hebras = smoothstep(0.46, 0.82, ruidoAgua(vPosAgua.xz * 2.4 + uFlujo * uTiempoAgua * 2.0 + vec2(0.0, nB * 1.4)));
+            float espumaRap = clamp(rap * (0.42 + remolino * 0.55 + hebras * 0.42), 0.0, 0.96);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.90, 0.92), clamp(rap * 0.48, 0.0, 0.65));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.98, 0.99), espumaRap * 0.82);
+            diffuseColor.a = max(diffuseColor.a, clamp(0.58 + espumaRap * 0.38, 0.0, 0.96));
+          }
           diffuseColor.a *= smoothstep(-0.3, 0.02, vProf); // donde la malla queda fuera del agua (hondura negativa), desaparece
         }`)
       .replace('#include <normal_fragment_maps>', MAPA_N)
@@ -94,7 +108,7 @@ export function materialAgua(opts) {
         }
         #endif`);
   };
-  m.customProgramCacheKey = () => 'agua-v5' + (baja ? 'b' : '');
+  m.customProgramCacheKey = () => 'agua-v6' + (baja ? 'b' : '');
   return m;
 }
 
@@ -119,6 +133,7 @@ export function ponerHondura(geo, esc, nivel, aMundo) {
     ori[i] = o;
   }
   geo.setAttribute('aOrilla', new THREE.BufferAttribute(ori, 1));
+  if (!geo.attributes.aRapido) geo.setAttribute('aRapido', new THREE.BufferAttribute(new Float32Array(p.count), 1));
   return geo;
 }
 

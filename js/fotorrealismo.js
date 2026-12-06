@@ -877,6 +877,232 @@ export function vincularMaterialPBR(mat, categoria, opts) {
 }
 
 // ---------------------------------------------------------------------------
+// Catálogo completo de Poly Haven (cualquier textura PBR de https://api.polyhaven.com/assets?t=textures)
+// ---------------------------------------------------------------------------
+export const POLYHAVEN_CURADOS = [
+  { id: 'rock_wall_04', nombre: 'Pared de roca natural', cat: 'roca', tags: ['rock', 'cave', 'wall', 'cliff'] },
+  { id: 'rock_08', nombre: 'Roca escarpada gris', cat: 'roca', tags: ['rock', 'cave', 'stone'] },
+  { id: 'rock_07', nombre: 'Roca alpina fracturada', cat: 'roca', tags: ['rock', 'cave', 'alpine'] },
+  { id: 'mossy_rock', nombre: 'Roca húmeda con musgo', cat: 'roca', tags: ['rock', 'moss', 'cave'] },
+  { id: 'limestone_rock', nombre: 'Caliza estratificada', cat: 'roca', tags: ['rock', 'limestone', 'cave'] },
+  { id: 'volcanic_rock', nombre: 'Basalto volcánico oscuro', cat: 'roca', tags: ['rock', 'volcanic', 'dark'] },
+  { id: 'rock_face', nombre: 'Acantilado / pared rocosa', cat: 'roca', tags: ['rock', 'cliff', 'cave'] },
+  { id: 'rock_boulder_dry', nombre: 'Arenisca seca de cañón', cat: 'roca', tags: ['rock', 'desert', 'sandstone'] },
+  { id: 'stone_wall', nombre: 'Muro de mampostería', cat: 'piedra', tags: ['stone', 'wall', 'medieval'] },
+  { id: 'medieval_blocks_05', nombre: 'Sillares medievales', cat: 'piedra', tags: ['stone', 'blocks', 'dungeon'] },
+  { id: 'sandstone_blocks_05', nombre: 'Bloques de arenisca', cat: 'piedra', tags: ['stone', 'sandstone', 'blocks'] },
+  { id: 'rustic_stone_wall_02', nombre: 'Muro de piedra rústica', cat: 'piedra', tags: ['stone', 'rustic', 'wall'] },
+  { id: 'stone_tile_wall', nombre: 'Pared de losas de piedra', cat: 'piedra', tags: ['stone', 'tile', 'wall'] },
+  { id: 'castle_brick_02_red', nombre: 'Ladrillo antiguo de castillo', cat: 'ladrillo', tags: ['brick', 'castle', 'dungeon'] },
+  { id: 'dark_brick_wall', nombre: 'Ladrillo oscuro subterráneo', cat: 'ladrillo', tags: ['brick', 'dark', 'wall'] },
+  { id: 'red_brick', nombre: 'Ladrillo rojo clásico', cat: 'ladrillo', tags: ['brick', 'red', 'wall'] },
+  { id: 'plastered_wall', nombre: 'Enlucido antiguo / cal', cat: 'ladrillo', tags: ['plaster', 'wall', 'stucco'] },
+  { id: 'floor_tiles_06', nombre: 'Baldosas de piedra labrada', cat: 'baldosas', tags: ['tiles', 'floor', 'stone'] },
+  { id: 'square_floor_paving', nombre: 'Pavimento de losas cuadradas', cat: 'baldosas', tags: ['tiles', 'paving', 'floor'] },
+  { id: 'cobblestone_05', nombre: 'Adoquín de piedra gris', cat: 'baldosas', tags: ['cobblestone', 'floor', 'stone'] },
+  { id: 'cobblestone_floor_08', nombre: 'Empedrado de calzada', cat: 'baldosas', tags: ['cobblestone', 'floor', 'paving'] },
+  { id: 'mossy_cobblestone', nombre: 'Adoquín antiguo con musgo', cat: 'baldosas', tags: ['cobblestone', 'moss', 'floor'] },
+  { id: 'grey_stone_path', nombre: 'Senda de lajas grises', cat: 'baldosas', tags: ['stone', 'path', 'floor'] },
+  { id: 'marble_01', nombre: 'Mármol pulido de santuario', cat: 'baldosas', tags: ['marble', 'floor', 'tiles'] },
+  { id: 'terracotta_tiles_02', nombre: 'Baldosas de terracota', cat: 'baldosas', tags: ['tiles', 'terracotta', 'floor'] },
+  { id: 'gravel_ground_01', nombre: 'Grava y cascajo natural', cat: 'suelo', tags: ['gravel', 'ground', 'cave'] },
+  { id: 'mud_cracked_dry_03', nombre: 'Tierra cuarteada / barro', cat: 'suelo', tags: ['mud', 'ground', 'dirt'] },
+  { id: 'dry_ground_01', nombre: 'Suelo terroso seco', cat: 'suelo', tags: ['ground', 'dirt', 'earth'] },
+  { id: 'forest_leaves_02', nombre: 'Hojarasca y tierra de bosque', cat: 'suelo', tags: ['ground', 'leaves', 'forest'] },
+  { id: 'sand_01', nombre: 'Arena fina natural', cat: 'suelo', tags: ['sand', 'ground', 'desert'] },
+  { id: 'snow_02', nombre: 'Nieve compacta / hielo', cat: 'suelo', tags: ['snow', 'ice', 'ground'] },
+  { id: 'wood_planks', nombre: 'Tablones de madera rústica', cat: 'madera', tags: ['wood', 'planks', 'floor'] },
+  { id: 'dark_wood', nombre: 'Madera oscura envejecida', cat: 'madera', tags: ['wood', 'dark', 'timber'] },
+  { id: 'concrete_wall_008', nombre: 'Hormigón / búnker antiguo', cat: 'otros', tags: ['concrete', 'wall', 'industrial'] },
+  { id: 'metal_plate', nombre: 'Plancha metálica industrial', cat: 'otros', tags: ['metal', 'plate', 'industrial'] }
+];
+
+export function urlMiniaturaPolyHaven(assetId) {
+  return 'https://cdn.polyhaven.com/asset_img/thumbs/' + encodeURIComponent(assetId) + '.png?height=120';
+}
+
+function clasificarCatPolyHaven(cats, id) {
+  const c = (cats || []).map(x => String(x).toLowerCase()).join(' ') + ' ' + String(id || '').toLowerCase();
+  if (/rock|cliff|cave|boulder|basalt|limestone|granite|slate/.test(c)) return 'roca';
+  if (/tile|paving|cobble|marble|flagstone|terracotta|floor/.test(c)) return 'baldosas';
+  if (/brick|plaster|stucco|mortar/.test(c)) return 'ladrillo';
+  if (/stone|masonry|wall|block/.test(c)) return 'piedra';
+  if (/wood|plank|bark|timber|log/.test(c)) return 'madera';
+  if (/ground|dirt|mud|sand|gravel|soil|snow|grass|terrain/.test(c)) return 'suelo';
+  return 'otros';
+}
+
+let _promCatalogoPH = null;
+const CLAVE_LS_CAT_PH = 'escenarios.polyhaven.catalogo.v1';
+
+// Descarga y cachea el catálogo entero de texturas de Poly Haven (cientos de materiales PBR CC0)
+export function cargarCatalogoPolyHaven() {
+  if (_promCatalogoPH) return _promCatalogoPH;
+  _promCatalogoPH = (async () => {
+    try {
+      const guardado = typeof localStorage !== 'undefined' && localStorage.getItem(CLAVE_LS_CAT_PH);
+      if (guardado) {
+        const parsed = JSON.parse(guardado);
+        if (parsed && Array.isArray(parsed.items) && parsed.items.length > 40 && (Date.now() - (parsed.ts || 0)) < 86400000) {
+          return parsed.items;
+        }
+      }
+    } catch (e) { /* seguir a red */ }
+
+    if (typeof fetch !== 'function') return POLYHAVEN_CURADOS;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
+    try {
+      const resp = await fetch('https://api.polyhaven.com/assets?t=textures', ctrl ? { signal: ctrl.signal } : undefined);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      const curadosMap = new Map(POLYHAVEN_CURADOS.map(x => [x.id, x]));
+      const lista = [];
+      for (const [id, info] of Object.entries(data || {})) {
+        const cur = curadosMap.get(id);
+        lista.push({
+          id,
+          nombre: cur ? cur.nombre : (info.name || id.replace(/_/g, ' ')),
+          cat: cur ? cur.cat : clasificarCatPolyHaven(info.categories, id),
+          tags: Array.isArray(info.tags) ? info.tags : (cur ? cur.tags : []),
+          descargas: info.download_count || 0,
+          destacado: !!cur
+        });
+      }
+      lista.sort((a, b) => (b.destacado - a.destacado) || ((b.descargas || 0) - (a.descargas || 0)));
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(CLAVE_LS_CAT_PH, JSON.stringify({ ts: Date.now(), items: lista.slice(0, 500) }));
+        }
+      } catch (e) { /* cuota llena */ }
+      return lista;
+    } catch (e) {
+      return POLYHAVEN_CURADOS;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+  return _promCatalogoPH;
+}
+
+const cachePHId = new Map();
+const cacheMatPH = new Map();
+
+// Carga cualquier textura PBR de Poly Haven por su ID exacto (con caché IndexedDB + respaldo procedural inmediato)
+export function cargarSetPolyHavenPorId(assetId, alActualizar, fallbackCategoria) {
+  const phId = String(assetId || 'rock_wall_04').trim();
+  let entry = cachePHId.get(phId);
+  if (!entry) {
+    const cat = fallbackCategoria || (/tile|paving|cobble|marble|floor/.test(phId) ? 'piedra' : /wood|plank/.test(phId) ? 'madera' : /brick/.test(phId) ? 'ladrillo' : 'roca');
+    const proc = typeof document !== 'undefined' ? generarPBRProcedural(cat, 256) : { map: null, normalMap: null, roughnessMap: null, aoMap: null };
+    entry = {
+      id: phId,
+      map: proc.map,
+      normalMap: proc.normalMap,
+      roughnessMap: proc.roughnessMap,
+      aoMap: proc.aoMap,
+      origen: 'procedural',
+      estado: 'cargando',
+      suscriptores: new Set()
+    };
+    cachePHId.set(phId, entry);
+
+    (async () => {
+      const [cD, cN, cR, cA] = await Promise.all([
+        leerBlobIDB(phId + ':diff').then(b => b ? texturaDesdeBlob(b, true).catch(() => null) : null),
+        leerBlobIDB(phId + ':nor').then(b => b ? texturaDesdeBlob(b, false).catch(() => null) : null),
+        leerBlobIDB(phId + ':rough').then(b => b ? texturaDesdeBlob(b, false).catch(() => null) : null),
+        leerBlobIDB(phId + ':ao').then(b => b ? texturaDesdeBlob(b, false).catch(() => null) : null)
+      ]);
+      if (cD || cN || cR || cA) {
+        _idbHits++;
+        if (cD) entry.map = cD;
+        if (cN) entry.normalMap = cN;
+        if (cR) entry.roughnessMap = cR;
+        if (cA) entry.aoMap = cA;
+        entry.origen = 'polyhaven-idb';
+        entry.estado = 'polyhaven-idb';
+        for (const fn of entry.suscriptores) { try { fn(entry); } catch (e) { /* nada */ } }
+        return;
+      }
+      if (typeof fetch !== 'function') { entry.estado = 'procedural'; return; }
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 11000) : null;
+      try {
+        const r = await fetch('https://api.polyhaven.com/files/' + encodeURIComponent(phId), ctrl ? { signal: ctrl.signal } : undefined);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const json = await r.json();
+        const uDiff = elegirUrlPolyHaven(json.Diffuse || json.diff);
+        const uNorm = elegirUrlPolyHaven(json.nor_gl || json.Normal);
+        const uRough = elegirUrlPolyHaven(json.Rough || json.rough);
+        const uAO = elegirUrlPolyHaven(json.AO || json.ao);
+        const [rD, rN, rR, rA] = await Promise.all([
+          uDiff ? cargarTexConCache(phId + ':diff', uDiff, true) : null,
+          uNorm ? cargarTexConCache(phId + ':nor', uNorm, false) : null,
+          uRough ? cargarTexConCache(phId + ':rough', uRough, false) : null,
+          uAO ? cargarTexConCache(phId + ':ao', uAO, false) : null
+        ]);
+        if ((rD && rD.tex) || (rN && rN.tex) || (rR && rR.tex) || (rA && rA.tex)) {
+          if (rD && rD.tex) entry.map = rD.tex;
+          if (rN && rN.tex) entry.normalMap = rN.tex;
+          if (rR && rR.tex) entry.roughnessMap = rR.tex;
+          if (rA && rA.tex) entry.aoMap = rA.tex;
+          entry.origen = 'polyhaven';
+          entry.estado = 'polyhaven';
+          for (const fn of entry.suscriptores) { try { fn(entry); } catch (e) { /* nada */ } }
+        } else {
+          entry.estado = 'procedural';
+        }
+      } catch (e) {
+        entry.estado = 'procedural';
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    })();
+  }
+  if (alActualizar) entry.suscriptores.add(alActualizar);
+  return entry;
+}
+
+// Crea o reutiliza un MeshStandardMaterial PBR conectado a cualquier textura de Poly Haven por ID
+export function crearMaterialPolyHaven(assetId, opts) {
+  opts = opts || {};
+  const phId = String(assetId || 'rock_wall_04').trim();
+  const vc = opts.vertexColors !== false;
+  const side = opts.side != null ? opts.side : THREE.FrontSide;
+  const rough = opts.roughness != null ? opts.roughness : 0.92;
+  const metal = opts.metalness != null ? opts.metalness : 0;
+  const ns = opts.normalScale != null ? opts.normalScale : 1.35;
+  const aoInt = opts.aoMapIntensity != null ? opts.aoMapIntensity : 0.72;
+  const col = opts.color || '#ffffff';
+  const clave = `${phId}|vc:${vc ? 1 : 0}|s:${side}|r:${rough.toFixed(2)}|m:${metal.toFixed(2)}|n:${ns.toFixed(2)}|a:${aoInt.toFixed(2)}|c:${col}`;
+  if (!opts.noCache && cacheMatPH.has(clave)) return cacheMatPH.get(clave);
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: col,
+    vertexColors: vc,
+    roughness: rough,
+    metalness: metal,
+    normalScale: new THREE.Vector2(ns, ns),
+    aoMapIntensity: aoInt,
+    side
+  });
+
+  const aplicar = s => {
+    mat.map = s.map;
+    mat.normalMap = s.normalMap;
+    mat.roughnessMap = s.roughnessMap;
+    mat.aoMap = s.aoMap;
+    mat.needsUpdate = true;
+  };
+  const set = cargarSetPolyHavenPorId(phId, aplicar, opts.fallbackCategoria);
+  aplicar(set);
+  mat.userData.polyHavenId = phId;
+  if (!opts.noCache) cacheMatPH.set(clave, mat);
+  return mat;
+}
+
+// ---------------------------------------------------------------------------
 // PILAR 3: Geometría orgánica / biselada (ExtrudeGeometry) y sombras de contacto AO
 // ---------------------------------------------------------------------------
 export function crearCajaBiselada(ancho, alto, fondo, bisel, repeticion) {
@@ -1077,7 +1303,7 @@ export function aplicarPostprocesado(renderer, sol, controles, activo, opts) {
 
   if (activo) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = opts.exposicion != null ? opts.exposicion : (0.36 + 0.26 * dia);
+    renderer.toneMappingExposure = opts.exposicion != null ? opts.exposicion : (0.50 + 0.40 * dia);
     const perfilObj = PERFILES_RENDIMIENTO[opts.perfil] || PERFILES_RENDIMIENTO.equilibrado;
     const dprMax = Math.min(window.devicePixelRatio || 1, perfilObj.pixelRatioMax || 2);
     if (Math.abs(renderer.getPixelRatio() - dprMax) > 0.05) renderer.setPixelRatio(dprMax);
