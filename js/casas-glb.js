@@ -124,9 +124,12 @@ const rutaMundos = r => (typeof r === 'string' && r && !/^([a-z][a-z0-9+.-]*:|\/
         const m = o.material;
         if (m.metalness > 0.15) m.metalness = 0.08;
         m.roughness = Math.min(0.78, Math.max(0.42, m.roughness || 0.68));
-        m.envMapIntensity = 1.25;
+        m.envMapIntensity = 1.15;
         if (m.color && (m.color.r + m.color.g + m.color.b) < 1.2) {
           m.color.setRGB(Math.min(1, m.color.r * 1.35 + 0.04), Math.min(1, m.color.g * 1.35 + 0.035), Math.min(1, m.color.b * 1.35 + 0.03));
+        }
+        if (m.map && !m.normalMap && typeof window !== 'undefined' && window.PBRRelieve) {
+          window.PBRRelieve.aplicarRelieveFoto(THREE, m, m.map, { fuerza: 2.5, escala: 0.9, rugMin: 0.56, rugMax: 0.92, env: 1.05 });
         }
       }
       g.userData.casasGLB = true;   // compartida entre pueblos: el pueblo no la libera al reconstruirse
@@ -248,7 +251,18 @@ const rutaMundos = r => (typeof r === 'string' && r && !/^([a-z][a-z0-9+.-]*:|\/
     if (m.isMeshStandardMaterial) {
       if (m.metalness > 0.15) m.metalness = 0.08;
       m.roughness = Math.min(0.78, Math.max(0.42, m.roughness || 0.68));
-      m.envMapIntensity = 1.25;
+      m.envMapIntensity = 1.15;
+      if (typeof window !== 'undefined' && window.PBRRelieve) {
+        const esTej = cambio.grupo === 'tejados';
+        const esPiedra = cambio.grupo === 'piedra';
+        window.PBRRelieve.aplicarRelieveFoto(THREE, m, t, {
+          fuerza: esTej ? 3.4 : (esPiedra ? 3.5 : 2.7),
+          escala: esTej ? 1.15 : (esPiedra ? 1.2 : 0.95),
+          rugMin: esTej ? 0.48 : 0.56,
+          rugMax: esTej ? 0.86 : 0.94,
+          env: 1.05
+        });
+      }
     }
     matCache.set(clave, m);
     return m;

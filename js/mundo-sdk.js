@@ -121,6 +121,7 @@ export class MundoSDK {
     this._disparadosUnaVez = new Set();
     this._oyentes = new Set();
     this._pueblosRegistrados = 0;
+    this._firmaPueblos = '';
     if (esc) this.reconstruir();
   }
 
@@ -157,6 +158,7 @@ export class MundoSDK {
     this.puertas.clear();
     this._celdas.clear();
     this._pueblosRegistrados = 0;
+    this._firmaPueblos = '';
     const esc = this.esc, E = this.E;
     if (!esc || !E) return;
 
@@ -217,6 +219,18 @@ export class MundoSDK {
             cos, sin, rotY: ang, transitable: true, superficie: 'piedra'
           });
           break;
+        case 'casa_pueblo': {
+          const cat = (this.E && this.E.CASAS_PUEBLO && this.E.CASAS_PUEBLO[p.modelo]) || null;
+          const hlla = (Array.isArray(p.huella) && p.huella.length === 2) ? p.huella : (cat ? cat.huella : [8, 7.5]);
+          const altoC = (cat ? cat.alto : 7.5) * s;
+          this._agregarColisionador({
+            id: el.id, tipo: el.tipo, forma: 'obb',
+            x: el.x, z: el.z, yMin: baseY - 0.8, yMax: baseY + altoC,
+            hx: hlla[0] * s * 0.48, hz: hlla[1] * s * 0.48,
+            cos, sin, rotY: ang, transitable: false, superficie: 'piedra'
+          });
+          break;
+        }
         case 'casa':
           this._agregarColisionador({
             id: el.id, tipo: el.tipo, forma: 'obb',
@@ -635,6 +649,112 @@ export class MundoSDK {
           }
           break;
         }
+        case 'portal_magico': {
+          const anchoP = clamp(p.ancho || 3.6, 2.4, 8.0) * s;
+          const altoP = clamp(p.alto || 5.4, 3.6, 11.0) * s;
+          const gr = clamp(anchoP * 0.24, 0.85 * s, 1.85 * s);
+          const xPilar = anchoP * 0.5 + gr * 0.52;
+          const aMundoP = (lx, lz) => ({ x: el.x + lx * cos + lz * sin, z: el.z - lx * sin + lz * cos });
+          // Plataforma escalonada transitable
+          this._agregarColisionador({
+            id: el.id + '_base', tipo: 'portal_magico', forma: 'obb',
+            x: el.x, z: el.z, yMin: baseY - 1.0, yMax: baseY + 0.62 * s,
+            hx: (anchoP + gr * 2.55) * 0.5, hz: gr * 1.22,
+            cos, sin, rotY: ang, transitable: true, superficie: 'piedra'
+          });
+          // Jambas izquierda y derecha sólidas (centro del vórtice libre para atravesar)
+          for (const sgn of [-1, 1]) {
+            const wp = aMundoP(sgn * xPilar, 0);
+            this._agregarColisionador({
+              id: el.id + (sgn < 0 ? '_ji' : '_jd'), tipo: 'portal_magico', forma: 'obb',
+              x: wp.x, z: wp.z, yMin: baseY, yMax: baseY + altoP,
+              hx: gr * 0.56, hz: gr * 0.60,
+              cos, sin, rotY: ang, transitable: false, superficie: 'piedra'
+            });
+          }
+          break;
+        }
+        case 'cofre_tesoro': {
+          const tamC = clamp(p.tam || 1.15, 0.65, 2.4) * s;
+          this._agregarColisionador({
+            id: el.id, tipo: 'cofre_tesoro', forma: 'obb',
+            x: el.x, z: el.z, yMin: baseY - 0.2, yMax: baseY + 1.02 * tamC,
+            hx: 0.72 * tamC, hz: 0.46 * tamC,
+            cos, sin, rotY: ang, transitable: true, superficie: 'madera'
+          });
+          break;
+        }
+        case 'monolito': {
+          const estM = p.estilo || 'obelisco_runico';
+          const tamM = clamp(p.tam || 1.2, 0.6, 2.6) * s;
+          const aMundoM = (lx, lz) => ({ x: el.x + lx * cos + lz * sin, z: el.z - lx * sin + lz * cos });
+          if (estM === 'fuente_antigua') {
+            this._agregarColisionador({
+              id: el.id + '_pila', tipo: 'monolito', forma: 'cilindro',
+              x: el.x, z: el.z, yMin: baseY - 1.0, yMax: baseY + 1.02 * tamM,
+              radio: 2.95 * tamM, transitable: true, superficie: 'piedra'
+            });
+            this._agregarColisionador({
+              id: el.id + '_col', tipo: 'monolito', forma: 'cilindro',
+              x: el.x, z: el.z, yMin: baseY + 0.5 * tamM, yMax: baseY + 3.2 * tamM,
+              radio: 0.72 * tamM, transitable: false, superficie: 'piedra'
+            });
+          } else if (estM === 'menhir_circulo') {
+            this._agregarColisionador({
+              id: el.id + '_altar', tipo: 'monolito', forma: 'cilindro',
+              x: el.x, z: el.z, yMin: baseY - 0.8, yMax: baseY + 1.06 * tamM,
+              radio: 1.55 * tamM, transitable: true, superficie: 'piedra'
+            });
+            const radC = 4.6 * tamM;
+            for (let i = 0; i < 6; i++) {
+              const a = (i / 6) * Math.PI * 2;
+              const wm = aMundoM(Math.cos(a) * radC, Math.sin(a) * radC);
+              this._agregarColisionador({
+                id: el.id + '_m' + i, tipo: 'monolito', forma: 'cilindro',
+                x: wm.x, z: wm.z, yMin: baseY - 0.8, yMax: baseY + 4.4 * tamM,
+                radio: 0.80 * tamM, transitable: false, superficie: 'piedra'
+              });
+            }
+          } else {
+            const rM = (estM === 'estatua_guardian' ? 1.45 : 1.75) * tamM;
+            this._agregarColisionador({
+              id: el.id, tipo: 'monolito', forma: 'cilindro',
+              x: el.x, z: el.z, yMin: baseY - 1.0, yMax: baseY + 5.8 * tamM,
+              radio: rM, transitable: false, superficie: 'piedra'
+            });
+          }
+          break;
+        }
+        case 'molino': {
+          const estMo = p.estilo || 'viento';
+          const altoMo = clamp(p.alto || 12.5, 4.5, 22) * s;
+          const rAsp = clamp(p.radioAspas || 5.6, 2.0, 9.5) * s;
+          const aMundoMo = (lx, lz) => ({ x: el.x + lx * cos + lz * sin, z: el.z - lx * sin + lz * cos });
+          if (estMo === 'viento') {
+            const rBase = clamp(altoMo * 0.27, 2.1 * s, 4.4 * s);
+            this._agregarColisionador({
+              id: el.id, tipo: 'molino', forma: 'cilindro',
+              x: el.x, z: el.z, yMin: baseY - 1.2, yMax: baseY + altoMo,
+              radio: rBase * 1.06, transitable: false, superficie: 'piedra'
+            });
+          } else {
+            const rR = clamp(rAsp * 0.52, 1.8 * s, 4.4 * s);
+            const wC = rR * 1.55, hC = Math.max(3.8 * s, rR * 1.55), dC = rR * 1.35;
+            const wc = aMundoMo(-wC * 0.45, 0);
+            this._agregarColisionador({
+              id: el.id + '_casa', tipo: 'molino', forma: 'obb',
+              x: wc.x, z: wc.z, yMin: baseY - 1.4, yMax: baseY + hC,
+              hx: wC * 0.52, hz: dC * 0.52, cos, sin, rotY: ang, transitable: false, superficie: 'piedra'
+            });
+            const wr = aMundoMo(wC * 0.28 + 0.55 * s, 0);
+            this._agregarColisionador({
+              id: el.id + '_rueda', tipo: 'molino', forma: 'obb',
+              x: wr.x, z: wr.z, yMin: baseY - 0.5, yMax: baseY + rR * 1.65,
+              hx: Math.max(0.6 * s, rR * 0.28), hz: rR * 0.92, cos, sin, rotY: ang, transitable: false, superficie: 'madera'
+            });
+          }
+          break;
+        }
         case 'andamio':
           for (const h of p.niveles || [1.4, 2.8]) {
             this._agregarColisionador({
@@ -699,12 +819,22 @@ export class MundoSDK {
     this.sincronizarPueblosVivos();
   }
 
-  // Añade colisionadores de casas/edificios cuando el generador de pueblos los construye cerca de la cámara
+  // Añade colisionadores de casas, edificios, puestos, fuente, murallas y árboles cuando el generador de pueblos los construye
   sincronizarPueblosVivos() {
     if (!this.escena3D || !this.escena3D.pueblosVivos) return;
-    const count = this.escena3D.pueblosVivos.size;
-    if (count === this._pueblosRegistrados) return;
-    this._pueblosRegistrados = count;
+    const vivos = this.escena3D.pueblosVivos;
+    const partesFirma = [];
+    for (const [id, pv] of vivos.entries()) {
+      const el = this.E.buscarElemento(this.esc, id);
+      const cols = pv && ((pv.pueblo && pv.pueblo.colliders) || pv.colliders || (pv.data && pv.data.colliders));
+      const rot = (el && el.props && el.props.cfg && el.props.cfg.rotation) || 0;
+      partesFirma.push(`${id}:${pv && pv._ver ? pv._ver : 0}:${el ? el.x.toFixed(1) + ',' + el.z.toFixed(1) : ''}:${rot}:${Array.isArray(cols) ? cols.length : 0}`);
+    }
+    const firma = partesFirma.join('|');
+    if (firma === this._firmaPueblos) return;
+    this._firmaPueblos = firma;
+    this._pueblosRegistrados = vivos.size;
+
     // Evita duplicados limpiando colisionadores previos de pueblos
     if (this.colisionadores.some(c => c.origen === 'pueblo')) {
       const base = this.colisionadores.filter(c => c.origen !== 'pueblo');
@@ -712,22 +842,65 @@ export class MundoSDK {
       this._celdas.clear();
       for (const c of base) this._agregarColisionador(c);
     }
-    for (const [id, pv] of this.escena3D.pueblosVivos.entries()) {
-      const cols = pv && (pv.colliders || (pv.data && pv.data.colliders));
-      if (!Array.isArray(cols)) continue;
+
+    for (const [id, pv] of vivos.entries()) {
+      const cols = pv && ((pv.pueblo && pv.pueblo.colliders) || pv.colliders || (pv.data && pv.data.colliders));
+      if (!Array.isArray(cols) || !cols.length) continue;
+      const el = this.E.buscarElemento(this.esc, id);
+      const px0 = el ? el.x : 0;
+      const pz0 = el ? el.z : 0;
+      const rPueblo = ((el && el.props && el.props.cfg && el.props.cfg.rotation) || 0) * DEG;
+      const cr = Math.cos(rPueblo), sr = Math.sin(rPueblo);
+      const aMundo = (lx, lz) => ({ x: px0 + lx * cr - lz * sr, z: pz0 + lx * sr + lz * cr });
+
       for (let i = 0; i < cols.length; i++) {
         const b = cols[i];
         if (!b) continue;
-        const x = b.x ?? ((b.minX + b.maxX) / 2);
-        const z = b.z ?? ((b.minZ + b.maxZ) / 2);
-        const hx = b.hx ?? (b.w ? b.w / 2 : (b.maxX - b.minX) / 2);
-        const hz = b.hz ?? (b.d ? b.d / 2 : (b.maxZ - b.minZ) / 2);
-        if (!isFinite(x) || !isFinite(z) || !(hx > 0.2) || !(hz > 0.2)) continue;
-        const baseY = this.E.alturaEn(this.esc, x, z);
-        const ang = b.rotY || b.rot || 0;
+
+        if (b.type === 'circle' || (b.r > 0 && b.hx == null && b.minX == null)) {
+          const lx = b.x, lz = b.z, rad = b.r;
+          if (!isFinite(lx) || !isFinite(lz) || !(rad > 0.15)) continue;
+          const w = aMundo(lx, lz);
+          const baseY = this.E.alturaEn(this.esc, w.x, w.z);
+          this._agregarColisionador({
+            id: id + '_c' + i, origen: 'pueblo',
+            tipo: b.wall ? 'muro' : (b.house ? 'edificio' : 'pueblo'),
+            forma: 'cilindro',
+            x: w.x, z: w.z, radio: rad,
+            yMin: baseY - 1.5, yMax: baseY + (b.h || b.alto || (b.wall ? 6.5 : (b.house ? 7.5 : 4.2))),
+            transitable: false, superficie: 'piedra'
+          });
+          continue;
+        }
+
+        if (b.type === 'obb' && b.cx != null && b.cz != null) {
+          const w = aMundo(b.cx, b.cz);
+          const hx = b.hu || b.halfLen || b.hx || 0;
+          const hz = b.hv || b.halfW || b.hz || 0;
+          if (!isFinite(w.x) || !isFinite(w.z) || !(hx > 0.15) || !(hz > 0.15)) continue;
+          const baseY = this.E.alturaEn(this.esc, w.x, w.z);
+          const localAng = (b.ux != null && b.uz != null) ? Math.atan2(-b.uz, b.ux) : (b.rotY || b.rot || 0);
+          const ang = localAng - rPueblo;
+          this._agregarColisionador({
+            id: id + '_c' + i, origen: 'pueblo', tipo: 'edificio', forma: 'obb',
+            x: w.x, z: w.z, yMin: baseY - 1.5, yMax: baseY + (b.h || b.alto || 3.5),
+            hx, hz, cos: Math.cos(ang), sin: Math.sin(ang), rotY: ang,
+            transitable: false, superficie: 'piedra'
+          });
+          continue;
+        }
+
+        const lx = b.x != null ? b.x : ((b.minX + b.maxX) * 0.5);
+        const lz = b.z != null ? b.z : ((b.minZ + b.maxZ) * 0.5);
+        const hx = b.hx != null ? b.hx : (b.w ? b.w * 0.5 : (b.maxX - b.minX) * 0.5);
+        const hz = b.hz != null ? b.hz : (b.d ? b.d * 0.5 : (b.maxZ - b.minZ) * 0.5);
+        if (!isFinite(lx) || !isFinite(lz) || !(hx > 0.15) || !(hz > 0.15)) continue;
+        const w = aMundo(lx, lz);
+        const baseY = this.E.alturaEn(this.esc, w.x, w.z);
+        const ang = (b.rotY || b.rot || 0) - rPueblo;
         this._agregarColisionador({
           id: id + '_c' + i, origen: 'pueblo', tipo: 'edificio', forma: 'obb',
-          x, z, yMin: baseY - 1, yMax: baseY + (b.h || b.alto || 7),
+          x: w.x, z: w.z, yMin: baseY - 1.5, yMax: baseY + (b.h || b.alto || 7.5),
           hx, hz, cos: Math.cos(ang), sin: Math.sin(ang), rotY: ang,
           transitable: false, superficie: 'piedra'
         });

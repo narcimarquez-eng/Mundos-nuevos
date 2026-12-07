@@ -43,8 +43,8 @@ export class Pradera {
   _crearCapas() {
     if (!L) { console.warn('Falta PraderaAtlasLib (js/pradera-atlas.js)'); return; }
     const r = this.r, rend = this.o.renderer;
-    // Capacidad holgada para soportar grupos orgánicos de 2–3 matas unidas en corros tupidos
-    const capCerca = Math.ceil(Math.PI * (r.cerca + TESELA * 1.5) ** 2 / (r.paso * r.paso) * 1.65);
+    // Capacidad holgada para soportar grupos orgánicos de 2–3 matas unidas en corros tupidos y praderas floridas
+    const capCerca = Math.ceil(Math.PI * (r.cerca + TESELA * 1.5) ** 2 / (r.paso * r.paso) * 1.88);
     const capLejos = Math.ceil(Math.PI * (r.lejos + TESELA * 1.5) ** 2 / (r.pasoLejos * r.pasoLejos));
     this.capas = {};
     for (const tipo of TIPOS) {
@@ -105,10 +105,23 @@ export class Pradera {
     return true;
   }
 
+  _autoCfg() {
+    const p = (this.esc && this.esc.terreno && this.esc.terreno.praderaAuto) || null;
+    return {
+      hierba: !p || p.hierba !== false,
+      flores: !p || p.flores !== false,
+      hierbaAlta: !p || p.hierbaAlta !== false,
+      juncos: !p || p.juncos !== false,
+      trigo: !!(p && p.trigo),
+      bambu: !!(p && p.bambu)
+    };
+  }
+
   // Juncos y espadañas automáticos en orillas de ríos, lagos y márgenes someros de agua
   _orillaJuncos(x, z, y) {
     const esc = this.esc;
     if (!(esc.terreno.hierbaAuto > 0)) return null;
+    if (!this._autoCfg().juncos) return null;
     const baseAuto = Math.min(1, 0.45 + esc.terreno.hierbaAuto * 0.65);
     const macizo = this._N ? this._N.ruido(x / 5.4 + 31.2, z / 5.4 - 19.7) * 0.5 + 0.5 : 0.65;
     let mejor = 0, enAgua = false;
@@ -177,9 +190,20 @@ export class Pradera {
     const suelo = veg ? veg.suelo : 1;
     if (bq.t > 1) return veg; // fuera, pero cerca: el prado sigue
     if (modo === 'natural') {
-      // orla de hierba alta en el borde; dentro, hierba de sombra con alguna flor suelta
-      if (bq.t > 0.78) return { tipo: hash(ix, iz, 9) < 0.55 ? 'hierbaAlta' : 'hierba', d: Math.min(1, dens * 1.2), suelo };
-      return { tipo: hash(ix, iz, 9) < 0.04 ? 'flores' : 'hierba', d: dens * (0.55 + 0.45 * bq.t), suelo };
+      const auto = this._autoCfg();
+      if (!(this.esc.terreno.hierbaAuto > 0) || (!auto.hierba && !auto.flores && !auto.hierbaAlta)) return null;
+      // orla de hierba alta y flores silvestres en el borde; dentro, hierba de sombra con claros floridos
+      if (bq.t > 0.74) {
+        const rf = hash(ix, iz, 9);
+        let tBorde = auto.hierba ? 'hierba' : (auto.flores ? 'flores' : 'hierbaAlta');
+        if (auto.flores && rf < 0.24) tBorde = 'flores';
+        else if (auto.hierbaAlta && rf < 0.62) tBorde = 'hierbaAlta';
+        return { tipo: tBorde, d: Math.min(1, dens * 1.24), suelo };
+      }
+      const tInt = (auto.flores && (!auto.hierba || hash(ix, iz, 9) < 0.14))
+        ? 'flores'
+        : (auto.hierba ? 'hierba' : 'hierbaAlta');
+      return { tipo: tInt, d: dens * (0.58 + 0.42 * bq.t), suelo };
     }
     return { tipo: modo, d: dens, suelo };
   }
@@ -232,10 +256,17 @@ export class Pradera {
       l.col.push(colR, colG, colB);
     };
 
+    const auto = this._autoCfg();
+    const N = this._N;
+
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
       const ix = tx * n + a, iz = tz * n + b;
       const r1 = hash(ix, iz, lejos ? 7 : 1), r2 = hash(ix, iz, 2), r3 = hash(ix, iz, 3), r4 = hash(ix, iz, 4);
-      const x = (ix + r1) * pasoR, z = (iz + hash(ix, iz, 5)) * pasoR;
+      // Desplazamiento orgánico con distorsión de dominio para romper cualquier patrón de cuadrícula
+      const warpX = N ? N.ruido(ix * 0.41 + 17.3, iz * 0.41 - 9.7) : 0;
+      const warpZ = N ? N.ruido(ix * 0.41 - 23.1, iz * 0.41 + 13.4) : 0;
+      const x = (ix + 0.5 + (r1 - 0.5) * 1.56 + warpX * 0.64) * pasoR;
+      const z = (iz + 0.5 + (hash(ix, iz, 5) - 0.5) * 1.56 + warpZ * 0.64) * pasoR;
       const yTerreno = E.alturaEn(esc, x, z);
       let veg = E.vegetacionEn(esc, x, z);
       // Si el usuario no borró a mano ni pintó otro tipo, comprobar orillas de ríos/lagos para juncos automáticos
@@ -261,72 +292,82 @@ export class Pradera {
       }
       if (!veg) continue;
       const esJuncos = veg.tipo === 'juncos';
-      // Corros orgánicos: manchas frondosas de 4–6 m que se agrupan en racimos con claros naturales entre ellos
-      const corro = this._N ? this._N.ruido(x / 5.2 + 11, z / 5.2 - 7) * 0.5 + 0.5 : 0.5;
-      if (r2 > veg.d * (esJuncos ? (0.68 + corro * 0.78) : (0.52 + corro * 0.96))) continue;
+      // Corros orgánicos multiescala: grupos tupidos alternados con claros naturales (sin alfombra uniforme en filas)
+      const corro = N ? N.fbm(x / 6.2 + 11.3, z / 6.2 - 7.1, 2) * 0.5 + 0.5 : 0.5;
+      const umbralCorro = esJuncos ? (0.58 + corro * 0.88) : (veg.pintado ? (0.42 + corro * 1.05) : (0.24 + corro * 1.24));
+      if (r2 > veg.d * umbralCorro) continue;
       if (!this._libre(x, z, esJuncos, yTerreno)) continue;
       // Corros naturales de flores silvestres y mechones de hierba alta dentro de la pradera
-      const N = this._N;
-      const zona = N ? N.fbm(x / 16, z / 16, 2) : 0;
+      const zona = N ? N.fbm(x / 18, z / 18, 2) : 0;
       const manchaAlta = N ? N.ruido(x / 9.2 - 17.4, z / 9.2 + 23.1) * 0.5 + 0.5 : 0.4;
-      const manchaFlor = N ? N.ruido(x / 7.8 + 29.3, z / 7.8 - 14.6) * 0.5 + 0.5 : 0.3;
+      const manchaFlor = N ? N.fbm(x / 8.6 + 29.3, z / 8.6 - 14.6, 2) * 0.5 + 0.5 : 0.3;
       const hum = this._humedad(x, z, yTerreno);
       let tipo = veg.tipo;
-      if (tipo === 'flores' && r3 < 0.32) tipo = 'hierba';
-      else if (tipo === 'hierba') {
-        if (manchaFlor > 0.66 && r3 < 0.17) tipo = 'flores';
-        else if (r3 < 0.025) tipo = 'flores';
-        else if (!veg.pintado && (manchaAlta + hum * 0.35 > 0.72) && r3 > 0.70) tipo = 'hierbaAlta';
-      } else if (tipo === 'trigo' && r3 < 0.08) tipo = 'hierba';
+      if (!veg.pintado) {
+        if (tipo === 'flores' && auto.hierba && r3 < 0.14) tipo = 'hierba';
+        else if (tipo === 'hierba') {
+          const probFlorMancha = (auto.flores && manchaFlor > 0.44) ? (0.40 + (manchaFlor - 0.44) * 0.68) : 0;
+          if (probFlorMancha > 0 && r3 < probFlorMancha) tipo = 'flores';
+          else if (auto.flores && hum > 0.20 && r3 < 0.28) tipo = 'flores';
+          else if (auto.flores && r3 < 0.13) tipo = 'flores';
+          else if (auto.hierbaAlta && (manchaAlta + hum * 0.35 > 0.72) && r3 > 0.74) tipo = 'hierbaAlta';
+        } else if (tipo === 'trigo' && auto.hierba && r3 < 0.08) tipo = 'hierba';
+      } else if (tipo === 'flores' && r3 < 0.10) {
+        tipo = 'hierba';
+      }
       const y = yTerreno - (esJuncos && veg.enAgua ? 0.07 : 0.03);
       // Tamaño por zonas (corros de hierba alta y claros de hierba corta) + variación orgánica por mata
-      let tam = Math.max(0.50, 1.00 + zona * 0.54) * (0.84 + r4 * 0.34);
+      let tam = Math.max(0.46, 0.98 + zona * 0.58) * (0.76 + r4 * 0.46);
       if (esJuncos) {
-        tam = (0.78 + r4 * 0.46) * (0.88 + Math.max(-0.2, zona) * 0.32);
+        tam = (0.76 + r4 * 0.48) * (0.88 + Math.max(-0.2, zona) * 0.32);
       } else {
         const borde = this._bordeCamino(x, z);             // junto a los caminos, hierba corta y pisada
         if (borde < 4) tam *= 0.54 + 0.46 * Math.max(0, borde) / 4;
         tam *= 1 + hum * 0.32;                             // junto al agua, más lozana y alta
       }
-      if (tipo === 'flores') tam *= r1 > 0.88 ? 1.44 : 0.76 + r4 * 0.50;
+      if (tipo === 'flores') tam *= r1 > 0.84 ? 1.48 : 0.86 + r4 * 0.54;
       if (tipo === 'hierbaAlta' && veg.tipo === 'hierba') tam *= 0.74 + r4 * 0.28;
       if (sombra > 0 && tipo === 'hierba') tam *= 1 + sombra * 0.16;
-      const alto = tam * (esJuncos ? (0.86 + r2 * 0.34) : (0.84 + r2 * 0.36) * (tipo === 'trigo' ? 1 : 1 + zona * 0.14));
+      const alto = tam * (esJuncos ? (0.86 + r2 * 0.34) : (0.80 + r2 * 0.44) * (tipo === 'trigo' ? 1 : 1 + zona * 0.14));
       const hx = E.alturaEn(esc, x + 0.8, z) - E.alturaEn(esc, x - 0.8, z), hz = E.alturaEn(esc, x, z + 0.8) - E.alturaEn(esc, x, z - 0.8);
       const celda = Math.floor(hash(ix, iz, 6) * 4);
       const ti = (tipo === 'hierba' || tipo === 'hierbaAlta')
         ? (TINTE_SUELO[veg.suelo] || TINTE_SUELO[1])
         : (esJuncos ? (veg.enAgua ? [0.88, 0.96, 0.90] : [0.98, 0.98, 0.88]) : [1, 1, 1]);
-      const calidez = (tipo === 'hierba' || tipo === 'hierbaAlta') ? (zona * 0.10 + (r4 - 0.5) * 0.08 - hum * 0.07) : 0;
-      const bri = (0.88 + r1 * 0.24) * (1 - sombra * 0.26) * (1 + zona * 0.06);
+      const calidez = (tipo === 'hierba' || tipo === 'hierbaAlta') ? (zona * 0.11 + (r4 - 0.5) * 0.10 - hum * 0.07) : 0;
+      const bri = (0.86 + r1 * 0.26) * (1 - sombra * 0.26) * (1 + zona * 0.06);
       const colR = ti[0] * bri * (1 + calidez * 0.85);
       const colG = ti[1] * bri * (1 + calidez * 0.15 + hum * 0.05);
       const colB = ti[2] * bri * (1 - calidez * 0.65 + sombra * 0.06);
 
       // 1) Mata principal del grupo
-      anadirMata(tipo, x, y, z, tam, alto, r3 * Math.PI * 2 + r1 * 3, hx, hz, celda, colR, colG, colB, ix, iz, 0);
+      anadirMata(tipo, x, y, z, tam, alto, hash(ix, iz, 23) * Math.PI * 2, hx, hz, celda, colR, colG, colB, ix, iz, 0);
 
-      // 2) Agrupación orgánica en racimos (solo anillo cercano): 1–2 matas compañeras unidas alrededor de la principal
-      if (!lejos && (tipo === 'hierba' || tipo === 'hierbaAlta' || tipo === 'flores') && corro > 0.36) {
-        const nComp = (corro > 0.66 && veg.d > 0.55) ? 2 : 1;
+      // 2) Agrupación orgánica en racimos irregulares (solo anillo cercano): 1–2 matas compañeras desordenadas alrededor
+      if (!lejos && (tipo === 'hierba' || tipo === 'hierbaAlta' || tipo === 'flores') && (corro > 0.34 || tipo === 'flores')) {
+        const nComp = ((corro > 0.64 && veg.d > 0.48) || (tipo === 'flores' && corro > 0.45)) ? 2 : 1;
         for (let k = 0; k < nComp; k++) {
-          const aC = hash(ix, iz, 31 + k * 7) * Math.PI * 2;
-          const dC = (0.34 + hash(ix, iz, 37 + k * 7) * 0.42) * Math.max(0.75, Math.min(1.25, tam));
+          const aC = hash(ix, iz, 31 + k * 11) * Math.PI * 2;
+          const dC = (0.20 + hash(ix, iz, 37 + k * 11) * 0.66) * Math.max(0.70, Math.min(1.30, tam));
           const cx = x + Math.cos(aC) * dC;
           const cz = z + Math.sin(aC) * dC;
           const cyT = E.alturaEn(esc, cx, cz);
           if (Math.abs(cyT - yTerreno) > 0.55) continue;
           if (!this._libre(cx, cz, false, cyT)) continue;
-          const escC = 0.64 + hash(ix, iz, 43 + k * 7) * 0.34;
-          const altoC = alto * escC * (0.82 + hash(ix, iz, 47 + k * 7) * 0.32);
-          const tipoComp = (tipo === 'flores' && k === 1) ? 'hierba' : tipo;
-          const briC = 0.90 + hash(ix, iz, 53 + k * 7) * 0.18;
+          const escC = 0.56 + hash(ix, iz, 43 + k * 11) * 0.46;
+          const altoC = alto * escC * (0.78 + hash(ix, iz, 47 + k * 11) * 0.40);
+          let tipoComp = tipo;
+          if (!veg.pintado && tipo === 'hierba' && auto.flores && k === 0 && manchaFlor > 0.45 && hash(ix, iz, 61) < 0.34) tipoComp = 'flores';
+          const briC = 0.88 + hash(ix, iz, 53 + k * 11) * 0.22;
+          const cR = tipoComp === 'flores' ? bri * briC : colR * briC;
+          const cG = tipoComp === 'flores' ? bri * briC : colG * briC;
+          const cB = tipoComp === 'flores' ? bri * briC : colB * briC;
           anadirMata(
             tipoComp, cx, cyT - 0.03, cz,
             tam * escC, altoC,
-            hash(ix, iz, 59 + k * 7) * Math.PI * 2,
-            hx, hz, (celda + k + 1) & 3,
-            colR * briC, colG * briC, colB * briC,
+            hash(ix, iz, 59 + k * 11) * Math.PI * 2,
+            hx, hz, (celda + k + 1 + Math.floor(hash(ix, iz, 67 + k) * 3)) & 3,
+            cR, cG, cB,
             ix, iz, k + 1
           );
         }
@@ -372,9 +413,11 @@ export class Pradera {
       const rMax = isFinite(minX) ? Math.hypot(maxX - cx, maxZ - cz) + 2 : 12;
       return { cx, cz, rMax, pts, firma: [e.x, e.z, e.rotY || 0, pts.length, Math.round(rMax)].join() };
     });
+    const pa = this._autoCfg();
     const firma = this._bosques.map(b => [b.x, b.z, b.r, b.el.props.sotobosque, b.el.props.densidadSoto].join()).join('|')
       + '#' + this._lagos.map(l => [l.x, l.z, l.r, l.nivel.toFixed(2)].join()).join('|')
-      + '#' + this._cuevas.map(c => c.firma).join('|');
+      + '#' + this._cuevas.map(c => c.firma).join('|')
+      + '#' + [this.esc.terreno.hierbaAuto || 0, pa.hierba, pa.flores, pa.hierbaAlta, pa.juncos, pa.trigo, pa.bambu].join(',');
     if (firma !== this._firma) { this._firma = firma; this.cache.clear(); }
     const sem = (this.esc.terreno.gen && this.esc.terreno.gen.semilla) || 1;
     if (!this._N || this._N.sem !== sem) { this._N = E.crearRuido(sem * 7 + 101); this._N.sem = sem; const a = this._N.ruido(3.3, 7.7) * Math.PI * 2; this._viento = { x: Math.cos(a), z: Math.sin(a) }; }

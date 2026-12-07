@@ -9,6 +9,7 @@ import {
   POLYHAVEN_CURADOS, urlMiniaturaPolyHaven, cargarCatalogoPolyHaven
 } from './escena-3d.js';
 import { ModoPrueba } from './modo-prueba.js';
+import { crearMundoAPI } from './api.js';
 
 const E = window.Escenario, A = window.Almacen, CAT = window.CatalogoRPG || [];
 const $ = id => document.getElementById(id);
@@ -99,6 +100,7 @@ function alternarPrueba(tipo) {
     return;
   }
   if (!esc) return;
+  salirBorradoPueblo(false);
   tc.detach();
   cajaSel.visible = false;
   cursor.visible = false;
@@ -118,6 +120,58 @@ function dibujarCursor(p, r) {
   for (let k = 0; k <= n; k++) { const a = k / n * Math.PI * 2, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; pts.push(x, E.sueloEn(esc, x, z) + 0.4, z); }
   cursor.geometry.dispose(); cursor.geometry = new THREE.BufferGeometry(); cursor.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   cursor.visible = true;
+}
+// Aro rojo de borrado individual dentro de un pueblo 3D
+const cursorPueblo = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff5252', depthTest: false, transparent: true }));
+cursorPueblo.renderOrder = 21; cursorPueblo.visible = false; scene.add(cursorPueblo);
+let borrarEnPueblo = null; // id del pueblo activo en modo borrado individual 3D
+
+function dibujarCursorPueblo(wx, wz, r) {
+  const n = 48, pts = [];
+  for (let k = 0; k <= n; k++) {
+    const a = k / n * Math.PI * 2;
+    const x = wx + Math.cos(a) * r, z = wz + Math.sin(a) * r;
+    pts.push(x, E.sueloEn(esc, x, z) + 0.55, z);
+  }
+  cursorPueblo.geometry.dispose();
+  cursorPueblo.geometry = new THREE.BufferGeometry();
+  cursorPueblo.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  cursorPueblo.visible = true;
+}
+
+function salirBorradoPueblo(restaurarGizmo = true) {
+  if (!borrarEnPueblo) return;
+  borrarEnPueblo = null;
+  cursorPueblo.visible = false;
+  if (restaurarGizmo && sel && herramienta === 'ver') {
+    const el = E.buscarElemento(esc, sel);
+    const g = el && escena.objetos.get(el.id);
+    if (g) { tc.attach(g); ajustarTransform(E.TIPOS[el.tipo] || {}); $('modos-transform').hidden = false; }
+  }
+}
+
+function detectarElementoEnPueblo(el, p) {
+  if (!el || el.tipo !== 'pueblo' || !p || !window.PuebloEdits) return null;
+  const vivo = escena.pueblosVivos && escena.pueblosVivos.get(el.id);
+  if (!vivo || !vivo.pueblo || !vivo.pueblo.editables) return null;
+  const cfg = el.props.cfg || {};
+  const rad = (cfg.rotation || 0) * Math.PI / 180;
+  const cr = Math.cos(rad), sr = Math.sin(rad);
+  const dx = p.x - el.x, dz = p.z - el.z;
+  const lx = dx * cr + dz * sr;
+  const lz = -dx * sr + dz * cr;
+  const item = window.PuebloEdits.pickAny(vivo.pueblo.editables, lx, lz);
+  if (!item) return null;
+  const wx = el.x + item.x * cr - item.z * sr;
+  const wz = el.z + item.x * sr + item.z * cr;
+  return Object.assign({}, item, { wx, wz });
+}
+
+function reconstruirPuebloYa(el) {
+  if (!el) return;
+  escena._quitarPueblo(el.id);
+  escena._tPueblos = 1.0;
+  escena._pueblosCerca(camara, 0);
 }
 // Caja de la selección
 const cajaSel = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color('#ffd690'));
@@ -210,6 +264,15 @@ function encuadre() {
     orbita.update();
     return;
   }
+  if (esc.plantilla === 'mundo_prueba') {
+    const yBase = E.alturaEn(esc, 0, 38);
+    orbita.target.set(2, yBase + 6, 16);
+    camara.position.set(-14, yBase + 22, 74);
+    camara.far = Math.max(8000, tam * 8); camara.updateProjectionMatrix();
+    orbita.maxDistance = tam * 3;
+    orbita.update();
+    return;
+  }
   if (esc.plantilla === 'gruta_santuario') {
     const yBase = E.alturaEn(esc, 0, -9);
     orbita.target.set(4, yBase + 6, -6);
@@ -237,17 +300,18 @@ function enfocar(x, z, dist) {
 // Selección
 // ---------------------------------------------------------------------------
 function seleccionar(id) {
+  if (borrarEnPueblo && borrarEnPueblo !== id) salirBorradoPueblo(false);
   sel = id;
   tc.detach();
   const el = id && E.buscarElemento(esc, id);
-  if (el && herramienta === 'ver') {
+  if (el && herramienta === 'ver' && borrarEnPueblo !== el.id) {
     const def = E.TIPOS[el.tipo] || {};
     const g = escena.objetos.get(el.id);
     if (g) { tc.attach(g); ajustarTransform(def); }
   }
   if (id && E.buscarCamino(esc, id)) { caminoActivo = id; if (herramienta !== 'caminos') usarHerramienta('caminos'); }
   marcarSeleccion();
-  $('modos-transform').hidden = !(el && herramienta === 'ver');
+  $('modos-transform').hidden = !(el && herramienta === 'ver' && borrarEnPueblo !== el.id);
   if (id && pestana !== 'seleccion' && el) mostrarPestana('seleccion');
   else renderPanel();
 }
@@ -310,6 +374,7 @@ function usarHerramienta(h) {
   orbita.mouseButtons = { LEFT: ver ? THREE.MOUSE.ROTATE : null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: ver ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE };
   orbita.touches = { ONE: ver ? THREE.TOUCH.ROTATE : null, TWO: ver ? THREE.TOUCH.DOLLY_PAN : THREE.TOUCH.DOLLY_ROTATE };
   cursor.visible = false;
+  if (h !== 'ver') salirBorradoPueblo(false);
   if (h !== 'caminos') caminoActivo = null;
   marcar = null;
   if (h !== 'ver') { tc.detach(); $('modos-transform').hidden = true; }
@@ -362,7 +427,20 @@ renderer.domElement.addEventListener('pointermove', ev => {
   if (prueba.activo) return;
   if (punteros.has(ev.pointerId)) punteros.set(ev.pointerId, ev);
   const p = puntoTerreno(ev, true);
-  $('est-pos').textContent = p ? `x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  ·  altura ${E.alturaEn(esc, p.x, p.z).toFixed(1)} m` : '—';
+  if (borrarEnPueblo && herramienta === 'ver') {
+    const elP = E.buscarElemento(esc, borrarEnPueblo);
+    const hitP = elP && detectarElementoEnPueblo(elP, p);
+    if (hitP) {
+      dibujarCursorPueblo(hitP.wx, hitP.wz, hitP.r || 2.2);
+      $('est-pos').textContent = `🗑 Clic para eliminar: ${hitP.label}`;
+    } else {
+      cursorPueblo.visible = false;
+      $('est-pos').textContent = '🗑 Borrado en pueblo activo · señala una casa, puesto, banco, edificio o calle';
+    }
+  } else {
+    cursorPueblo.visible = false;
+    $('est-pos').textContent = p ? `x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  ·  altura ${E.alturaEn(esc, p.x, p.z).toFixed(1)} m` : '—';
+  }
   if (herramienta === 'esculpir' || herramienta === 'pintar') { if (p) dibujarCursor(p, pincel.radio); else cursor.visible = false; }
   else if (herramienta === 'colocar') {
     const def = E.TIPOS[colocar.tipo];
@@ -388,7 +466,7 @@ function finPuntero(ev) {
 }
 renderer.domElement.addEventListener('pointerup', finPuntero);
 renderer.domElement.addEventListener('pointercancel', finPuntero);
-renderer.domElement.addEventListener('pointerleave', () => { if (!trazo) cursor.visible = false; });
+renderer.domElement.addEventListener('pointerleave', () => { if (!trazo) cursor.visible = false; cursorPueblo.visible = false; });
 renderer.domElement.addEventListener('dblclick', () => { if (prueba.activo) return; if (herramienta === 'caminos' && caminoActivo) { caminoActivo = null; dibujarAsas(); renderPanel(); aviso('Camino terminado'); } });
 
 function aplicarPincel(dt) {
@@ -438,6 +516,27 @@ function tocarZona(reg) {
 function clic(ev, boton) {
   const p = puntoTerreno(ev, true);
   if (herramienta === 'ver') {
+    if (borrarEnPueblo && boton === 0) {
+      const elP = E.buscarElemento(esc, borrarEnPueblo);
+      if (!elP || elP.tipo !== 'pueblo') { salirBorradoPueblo(false); return; }
+      const hitP = detectarElementoEnPueblo(elP, p);
+      if (!hitP) { aviso('Señala un elemento concreto del pueblo (puesto, casa, edificio, banco, árbol, muralla o calle)'); return; }
+      const op = window.PuebloEdits && window.PuebloEdits.opForDelete(hitP);
+      if (!op) return;
+      puntoDeshacer();
+      const cfg = elP.props.cfg || (elP.props.cfg = E.cfgPuebloPorDefecto(1, 3));
+      const base = window.PuebloEdits.baseKey(cfg);
+      if (!cfg.edits || cfg.edits.base !== base || !Array.isArray(cfg.edits.ops)) {
+        cfg.edits = window.PuebloEdits.emptyEdits(cfg);
+      }
+      cfg.edits.ops.push(op);
+      cursorPueblo.visible = false;
+      reconstruirPuebloYa(elP);
+      programarGuardado();
+      renderPanel();
+      aviso('Eliminado del pueblo: ' + hitP.label);
+      return;
+    }
     const hit = escena.rayoElemento(rayoDesde(ev));
     if (hit) return seleccionar(hit.id);
     const cam = raycaster.intersectObjects(escena.gCaminos.children, false)[0];
@@ -461,6 +560,19 @@ function clic(ev, boton) {
     if ((colocar.tipo === 'glb' || colocar.tipo === 'enemigo') && !colocar.props.modelo) { elegirModelo(colocar.tipo === 'enemigo' ? 'enemigos' : null).then(r => { if (r) { colocar.props.modelo = r; renderPanel(); } }); return; }
     puntoDeshacer();
     const el = E.crearElemento(esc, colocar.tipo, Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10, E.copiaProfunda(colocar.props));
+    if (el.tipo === 'arbol') {
+      if (!colocar.props.semilla) el.props.semilla = Math.floor(Math.random() * 99998) + 1;
+      el.rotY = Math.floor(Math.random() * 360) - 180;
+    }
+    if (el.tipo === 'casa_pueblo') {
+      const defC = E.CASAS_PUEBLO && E.CASAS_PUEBLO[el.props.modelo];
+      if (defC) el.props.huella = defC.huella.slice();
+      if (el.props.aleatorio !== false) {
+        el.props.variante = Math.floor(Math.random() * 12);
+        el.props.semilla = Math.floor(Math.random() * 99998) + 1;
+        el.props.espejo = Math.random() < 0.5;
+      }
+    }
     if (esc.terreno.agua.activa && E.alturaEn(esc, p.x, p.z) < esc.terreno.agua.nivel && def.forma !== 'area') el.y = Math.round((esc.terreno.agua.nivel - E.alturaEn(esc, p.x, p.z)) * 10) / 10;
     if (el.tipo === 'pueblo') { const reg = E.prepararPueblo(esc, el); escena.actualizarTerreno(); tocarZona(reg); }
     if (el.tipo === 'lago') excavarLago(el, false);
@@ -731,16 +843,45 @@ function panelPintar() {
 const COLOR_VEG_UI = { hierba: '#8fe04a', trigo: '#f0c43a', flores: '#ef5fae', hierbaAlta: '#2f8f3a', bambu: '#b6ef6a', juncos: '#3d7a53', auto: 'linear-gradient(135deg,#8fe04a,#ef5fae)', nada: 'repeating-linear-gradient(45deg,#555 0 4px,#333 4px 8px)' };
 function panelPintarVegetacion() {
   const ops = E.PRADERA.concat([['auto', 'Automático'], ['nada', 'Sin vegetación']]);
+  if (!esc.terreno.praderaAuto) {
+    esc.terreno.praderaAuto = { hierba: true, flores: true, hierbaAlta: true, juncos: true, trigo: false, bambu: false };
+  }
+  const pa = esc.terreno.praderaAuto;
+  const refrescarPradera = () => {
+    if (escena && escena.pradera) escena.pradera.invalidar();
+    escena.actualizarTerreno(null, true);
+    programarGuardado();
+  };
+  const aplicarPreset = (dens, cfg, nom) => {
+    puntoDeshacer();
+    esc.terreno.hierbaAuto = dens;
+    Object.assign(pa, cfg);
+    refrescarPradera();
+    renderPanel();
+    aviso('Pradera automática: ' + nom);
+  };
   cuerpo.append(
     h('div', { class: 'mat' }, ops.map(([id, n]) => h('button', { class: id === pincel.veg ? 'activa' : '', on: { click: () => { pincel.veg = id; renderPanel(); } } },
       h('i', { style: 'background:' + COLOR_VEG_UI[id] }), n))),
     deslizador('Radio', pincel.radio, 1, Math.max(60, Math.round(esc.terreno.tam / 6)), 1, v => { pincel.radio = v; }, v => v + ' m'));
-  if (!['auto', 'nada'].includes(pincel.veg)) cuerpo.append(deslizador('Densidad', pincel.densidad, 0.05, 1, 0.05, v => { pincel.densidad = v; }, v => Math.round(v * 100) + '%'));
+  if (!['auto', 'nada'].includes(pincel.veg)) cuerpo.append(deslizador('Densidad del pincel', pincel.densidad, 0.05, 1, 0.05, v => { pincel.densidad = v; }, v => Math.round(v * 100) + '%'));
   cuerpo.append(
-    ayuda('Mientras pintas, el terreno se tiñe con lo que crece encima. Las matas se ven al acercar la cámara (a menos de ~75 m); en el visor, a pie o en recorrido.'),
-    ayuda('«Automático» deja que crezca hierba sola sobre los suelos de hierba, hierba seca y musgo, con claros, flores, matorral alto y juncos en las orillas de ríos y lagos. «Sin vegetación» la quita.'),
-    deslizador('Hierba automática en todo el escenario', esc.terreno.hierbaAuto || 0, 0, 1, 0.05, (v, fin) => { esc.terreno.hierbaAuto = v; if (fin) { escena.actualizarTerreno(null, true); programarGuardado(); } }, v => v ? Math.round(v * 100) + '%' : 'sin hierba'),
-    botones(boton('Borrar lo pintado', () => { if (!confirm('¿Quitar toda la vegetación pintada (vuelve a la automática)?')) return; puntoDeshacer(); esc.terreno.vegetacion.fill(0); escena.actualizarTerreno(null, true); programarGuardado(); })));
+    titulo('🌿 Vegetación automática del terreno'),
+    ayuda('Elige exactamente qué especies crecen solas en el escenario o desactívalas todas para pintar únicamente a mano.'),
+    botones(
+      boton('🌿 Pradera natural', () => aplicarPreset(Math.max(0.65, esc.terreno.hierbaAuto || 0.75), { hierba: true, flores: true, hierbaAlta: true, juncos: true, trigo: false, bambu: false }, 'Pradera natural')),
+      boton('🌸 Solo flores', () => aplicarPreset(Math.max(0.65, esc.terreno.hierbaAuto || 0.75), { hierba: false, flores: true, hierbaAlta: false, juncos: true, trigo: false, bambu: false }, 'Solo flores')),
+      boton('🌾 Trigo y flores', () => aplicarPreset(Math.max(0.7, esc.terreno.hierbaAuto || 0.75), { hierba: false, flores: true, hierbaAlta: false, juncos: true, trigo: true, bambu: false }, 'Trigo y flores')),
+      boton('🚫 Ninguna (solo pincel)', () => aplicarPreset(0, { hierba: false, flores: false, hierbaAlta: false, juncos: false, trigo: false, bambu: false }, 'Desactivada (solo pincel)'))
+    ),
+    casilla('Hierba de prado', pa.hierba !== false, v => { puntoDeshacer(); pa.hierba = v; if (v && !esc.terreno.hierbaAuto) esc.terreno.hierbaAuto = 0.7; refrescarPradera(); renderPanel(); }),
+    casilla('Flores silvestres', pa.flores !== false, v => { puntoDeshacer(); pa.flores = v; if (v && !esc.terreno.hierbaAuto) esc.terreno.hierbaAuto = 0.7; refrescarPradera(); renderPanel(); }),
+    casilla('Hierba alta / matorral', pa.hierbaAlta !== false, v => { puntoDeshacer(); pa.hierbaAlta = v; if (v && !esc.terreno.hierbaAuto) esc.terreno.hierbaAuto = 0.7; refrescarPradera(); renderPanel(); }),
+    casilla('Juncos en orillas de agua', pa.juncos !== false, v => { puntoDeshacer(); pa.juncos = v; if (v && !esc.terreno.hierbaAuto) esc.terreno.hierbaAuto = 0.7; refrescarPradera(); renderPanel(); }),
+    casilla('Campos de trigo', !!pa.trigo, v => { puntoDeshacer(); pa.trigo = v; if (v && !esc.terreno.hierbaAuto) esc.terreno.hierbaAuto = 0.7; refrescarPradera(); renderPanel(); }),
+    casilla('Bambú', !!pa.bambu, v => { puntoDeshacer(); pa.bambu = v; if (v && !esc.terreno.hierbaAuto) esc.terreno.hierbaAuto = 0.7; refrescarPradera(); renderPanel(); }),
+    deslizador('Densidad automática global', esc.terreno.hierbaAuto || 0, 0, 1, 0.05, (v, fin) => { esc.terreno.hierbaAuto = v; if (fin) refrescarPradera(); }, v => v ? Math.round(v * 100) + '%' : 'desactivada'),
+    botones(boton('Borrar lo pintado a mano', () => { if (!confirm('¿Quitar toda la vegetación pintada a mano?')) return; puntoDeshacer(); esc.terreno.vegetacion.fill(0); refrescarPradera(); })));
 }
 function verVegetacion() {
   if (!esc) return;
@@ -855,24 +996,76 @@ function clicMarcar(p) {
 }
 function panelColocar() {
   cuerpo.append(titulo('➕ Colocar'));
+  const CATS_CASA = [
+    ['glb', 'Medieval y Cabañas (GLB con variantes)'],
+    ['andaluza', 'Pueblo Andaluz (encaladas GLB con flores)'],
+    ['madera', 'Cabañas artesanales de madera'],
+    ['piedra', 'Casas de piedra, posada, torre y enana']
+  ];
   for (const g of E.GRUPOS) {
-    const tipos = Object.values(E.TIPOS).filter(t => t.grupo === g.id);
-    if (!tipos.length) continue;
-    cuerpo.append(h('h3', null, g.nombre), h('div', { class: 'paleta' }, tipos.map(t => h('button', { class: t.id === colocar.tipo ? 'activa' : '', on: { click: () => { if (colocar.tipo !== t.id) colocar.props = {}; colocar.tipo = t.id; renderPanel(); } } },
-      h('span', { class: 'ico' }, t.icono), t.nombre))));
+    const tipos = Object.values(E.TIPOS).filter(t => t.grupo === g.id && t.id !== 'casa_pueblo');
+    if (!tipos.length && g.id !== 'casas') continue;
+    cuerpo.append(h('h3', null, g.nombre));
+    if (tipos.length) {
+      cuerpo.append(h('div', { class: 'paleta' }, tipos.map(t => h('button', {
+        class: t.id === colocar.tipo ? 'activa' : '',
+        on: { click: () => { if (colocar.tipo !== t.id) colocar.props = {}; colocar.tipo = t.id; renderPanel(); } }
+      }, h('span', { class: 'ico' }, t.icono), t.nombre))));
+    }
+    // Paleta directa de TODAS las casas del Creador de Pueblos para elegir y plantar en 1 clic
+    if (g.id === 'casas' && E.CASAS_PUEBLO) {
+      for (const [catId, catNombre] of CATS_CASA) {
+        const items = Object.entries(E.CASAS_PUEBLO).filter(([, v]) => v.categoria === catId);
+        if (!items.length) continue;
+        cuerpo.append(h('div', { class: 'casas-cat' }, catNombre));
+        cuerpo.append(h('div', { class: 'casas-paleta' }, items.map(([id, defC]) => {
+          const activa = colocar.tipo === 'casa_pueblo' && (colocar.props.modelo || 'casa_entramado') === id;
+          return h('button', {
+            class: activa ? 'activa' : '',
+            title: defC.desc || defC.nombre,
+            on: {
+              click: () => {
+                if (colocar.tipo !== 'casa_pueblo') colocar.props = { aleatorio: true };
+                colocar.tipo = 'casa_pueblo';
+                colocar.props.modelo = id;
+                colocar.props.huella = defC.huella.slice();
+                renderPanel();
+              }
+            }
+          }, h('span', { class: 'ico' }, defC.icono),
+            h('span', { class: 'txt' }, h('b', null, defC.corto || defC.nombre), h('small', null, defC.huella[0].toFixed(0) + '×' + defC.huella[1].toFixed(0) + ' m')));
+        })));
+      }
+    }
   }
   const def = E.TIPOS[colocar.tipo];
-  cuerpo.append(titulo('Al colocar: ' + def.nombre));
+  const nombreActivo = colocar.tipo === 'casa_pueblo' && E.CASAS_PUEBLO && E.CASAS_PUEBLO[colocar.props.modelo]
+    ? E.CASAS_PUEBLO[colocar.props.modelo].nombre
+    : def.nombre;
+  cuerpo.append(titulo('Al colocar: ' + nombreActivo));
   if (colocar.tipo === 'glb' || colocar.tipo === 'enemigo') {
     cuerpo.append(ayuda('Modelo: <b>' + (colocar.props.modelo ? nombreModelo(colocar.props.modelo) : 'ninguno') + '</b>'),
       botones(boton('🧊 Elegir modelo…', async () => { const r = await elegirModelo(colocar.tipo === 'enemigo' ? 'enemigos' : null); if (r) { colocar.props.modelo = r; renderPanel(); } }, 'primario')));
   }
-  for (const c of def.campos.filter(c => !['glb', 'modelo', 'texto'].includes(c.t) && !c.k.startsWith('cfg.') && c.k !== 'nivel' && c.k !== 'semilla')) {
-    const v = E.leerRuta(colocar.props, c.k) ?? E.leerRuta(def.props, c.k);
-    cuerpo.append(controlCampo(c, v, nv => E.escribirRuta(colocar.props, c.k, nv)));
+  if (colocar.tipo === 'pueblo') {
+    if (!colocar.props.cfg) colocar.props.cfg = { style: 'andaluz', size: 3, casas: 'variada', trazado: 'manzanas', casaVar: 'alta', hasWalls: false, hasRiver: false };
+    const camposPuebloColocar = def.campos.filter(c => c.k.startsWith('cfg.') && c.k !== 'cfg.seed');
+    for (const c of camposPuebloColocar) {
+      const v = E.leerRuta(colocar.props, c.k) ?? E.leerRuta(def.props, c.k);
+      cuerpo.append(controlCampo(c, v, nv => {
+        E.escribirRuta(colocar.props, c.k, nv);
+        if (c.k === 'cfg.size') colocar.props.radio = E.radioPueblo(nv);
+        if (c.k === 'cfg.style' && nv === 'andaluz') { colocar.props.cfg.casas = 'andaluza'; renderPanel(); }
+      }));
+    }
+    cuerpo.append(ayuda('Al tocar el terreno se allana la parcela y se genera el pueblo real en 3D. Después puedes editar todas las calles, edificios y solares sin salir del editor.'));
+  } else {
+    for (const c of def.campos.filter(c => !['glb', 'modelo', 'texto'].includes(c.t) && !c.k.startsWith('cfg.') && c.k !== 'nivel' && c.k !== 'semilla' && !(colocar.tipo === 'casa_pueblo' && c.k === 'modelo'))) {
+      const v = E.leerRuta(colocar.props, c.k) ?? E.leerRuta(def.props, c.k);
+      cuerpo.append(controlCampo(c, v, nv => E.escribirRuta(colocar.props, c.k, nv)));
+    }
+    cuerpo.append(ayuda('Toca el terreno para colocar. Seguirás colocando hasta que cambies de herramienta.'));
   }
-  cuerpo.append(ayuda('Toca el terreno para colocar. Seguirás colocando hasta que cambies de herramienta.'));
-  if (def.grupo === 'rpg') cuerpo.append(ayuda('Los pueblos se diseñan en el <b>Creador de Pueblos</b> y las mazmorras en el <b>Creador de Mazmorras</b> (botón en Selección). Aquí se ven como maqueta.'));
 }
 function controlCampo(c, v, fn) {
   switch (c.t) {
@@ -928,6 +1121,10 @@ function panelSeleccion() {
       puntoDeshacer();
       E.escribirRuta(el.props, c.k, nv);
       if (el.tipo === 'pueblo' && c.k === 'cfg.size') el.props.radio = E.radioPueblo(nv);
+      if (el.tipo === 'pueblo' && c.k === 'cfg.style' && nv === 'andaluz') el.props.cfg.casas = 'andaluza';
+      if (el.tipo === 'casa_pueblo' && c.k === 'modelo' && E.CASAS_PUEBLO && E.CASAS_PUEBLO[nv]) {
+        el.props.huella = E.CASAS_PUEBLO[nv].huella.slice();
+      }
       if (el.tipo === 'cueva' && (c.k === 'numBovedas' || c.k === 'semilla' || c.k === 'puentesAbismo')) {
         el.props.bovedas = E.generarBovedasCueva(el.props.numBovedas || 4, el.props.semilla || 1, el.props.ancho || 6.5, el.props.alto || 5.0, {
           puentesAbismo: el.props.puentesAbismo !== false,
@@ -938,6 +1135,40 @@ function panelSeleccion() {
     }));
   }
   // Acciones por tipo
+  if (el.tipo === 'casa_pueblo') {
+    cuerpo.append(botones(
+      boton('🎲 Nueva variante', () => {
+        puntoDeshacer();
+        el.props.variante = ((el.props.variante || 0) + 1 + Math.floor(Math.random() * 5)) % 12;
+        el.props.semilla = Math.floor(Math.random() * 99998) + 1;
+        el.props.tejado = ''; el.props.piedra = ''; el.props.madera = '';
+        rehacerEl(); renderPanel();
+      }, 'primario'),
+      boton('↔ Espejo', () => {
+        puntoDeshacer();
+        el.props.espejo = !el.props.espejo;
+        rehacerEl(); renderPanel();
+      })
+    ));
+  }
+  if (el.tipo === 'arbol') {
+    cuerpo.append(botones(boton('🎲 Nueva forma aleatoria', () => {
+      puntoDeshacer();
+      el.props.semilla = Math.floor(Math.random() * 99998) + 1;
+      el.rotY = Math.floor(Math.random() * 360) - 180;
+      if (el.props.variacion == null || el.props.variacion === 0) el.props.variacion = 0.75;
+      rehacerEl();
+      renderPanel();
+    }, 'primario')));
+  }
+  if (el.tipo === 'bosque') {
+    cuerpo.append(botones(boton('🎲 Reordenar bosque al azar', () => {
+      puntoDeshacer();
+      el.props.semilla = Math.floor(Math.random() * 99998) + 1;
+      rehacerEl();
+      renderPanel();
+    }, 'primario')));
+  }
   if (el.tipo === 'cueva') panelDisenoCueva(el, rehacerEl);
   if (el.tipo === 'cascada') panelDisenoCascada(el, rehacerEl);
   if (el.tipo === 'puerta_monumental') panelDisenoPuerta(el, rehacerEl);
@@ -947,20 +1178,114 @@ function panelSeleccion() {
   if (el.tipo === 'fumarola_lava') panelDisenoFumarola(el, rehacerEl);
   if (el.tipo === 'ruina') panelDisenoRuina(el, rehacerEl);
   if (el.tipo === 'fauna') panelDisenoFauna(el, rehacerEl);
+  if (el.tipo === 'portal_magico') panelDisenoPortal(el, rehacerEl);
+  if (el.tipo === 'cofre_tesoro') panelDisenoCofre(el, rehacerEl);
+  if (el.tipo === 'monolito') panelDisenoMonolito(el, rehacerEl);
+  if (el.tipo === 'molino') panelDisenoMolino(el, rehacerEl);
   if (['arco_roca', 'roca', 'rocas', 'riscos', 'caja', 'plataforma', 'muro', 'rampa', 'cilindro', 'esfera', 'casa'].includes(el.tipo)) {
     panelPolyHavenUniversal(el, rehacerEl);
   }
   if (el.tipo === 'pueblo') {
-    cuerpo.append(titulo('Diseño del pueblo'),
-      ayuda('Aquí se ve una maqueta. El pueblo completo (casas, calles, río, murallas, ediciones a mano) se diseña en el Creador de Pueblos y queda guardado en este escenario.'),
-      botones(boton('🏗 Abrir en el Creador de Pueblos', () => abrirCreadorPueblos(el), 'primario')),
-      botones(boton('⛏ Allanar terreno aquí', () => { puntoDeshacer(); const reg = E.prepararPueblo(esc, el); escena.actualizarTerreno(); tocarZona(reg); programarGuardado(); })),
-      titulo('Salidas hacia los caminos'),
-      ayuda((el.props.cfg.exits || []).length ? 'Salidas: ' + el.props.cfg.exits.map(x => Math.round(x.angle) + '° → ' + (x.to || '')).join(' · ') + '. Se cambian en el Creador de Pueblos («Salidas hacia el mundo»): al volver, los caminos se llevan solos a ellas.' : 'Sin salidas. Haz llegar un camino al pueblo y pulsa «Crear salidas».'),
+    const cfg = el.props.cfg || (el.props.cfg = E.cfgPuebloPorDefecto(1, 3));
+    const actCfg = (k, v) => { puntoDeshacer(); cfg[k] = v; rehacerEl(); };
+    const enBorrado = borrarEnPueblo === el.id;
+    const opsActivas = (cfg.edits && Array.isArray(cfg.edits.ops) && (!window.PuebloEdits || cfg.edits.base === window.PuebloEdits.baseKey(cfg))) ? cfg.edits.ops : [];
+    const numBorrados = opsActivas.filter(o => o.op && o.op.startsWith('quitar-')).length;
+    cuerpo.append(
+      titulo('Estudio de Pueblos integrado'),
+      ayuda('Todos los ajustes de urbanismo se reconstruyen en vivo en la escena 3D. Puedes borrar cualquier elemento individualmente con un clic o abrir el Estudio.'),
+      botones(
+        boton('🏗 Estudio de Pueblos (calles y solares)', () => { salirBorradoPueblo(false); abrirCreadorPueblos(el); }, 'primario'),
+        boton('🎲 Regenerar al azar', () => { puntoDeshacer(); cfg.seed = Math.floor(Math.random() * 99998) + 1; rehacerEl(); renderPanel(); })
+      ),
+      titulo('Eliminar elementos del pueblo en 3D'),
+      botones(
+        boton(enBorrado ? '✅ Terminar borrado en 3D' : '🗑 Borrar elementos (clic en 3D)', () => {
+          if (enBorrado) {
+            salirBorradoPueblo(true);
+            renderPanel();
+            aviso('Modo borrado individual desactivado');
+          } else {
+            if (herramienta !== 'ver') usarHerramienta('ver');
+            escena.setPueblosReales(true);
+            if (!escena.pueblosVivos || !escena.pueblosVivos.get(el.id)) {
+              enfocar(el.x, el.z, Math.max(45, (el.props.radio || 80) * 0.85));
+              reconstruirPuebloYa(el);
+            }
+            borrarEnPueblo = el.id;
+            tc.detach();
+            $('modos-transform').hidden = true;
+            renderPanel();
+            aviso('Haz clic sobre cualquier puesto, casa, edificio, banco, fuente, farola, árbol, muralla o calle para quitarlo');
+          }
+        }, enBorrado ? 'peligro' : 'primario'),
+        ...(numBorrados > 0 ? [
+          boton('↩ Deshacer último', () => {
+            puntoDeshacer();
+            for (let i = cfg.edits.ops.length - 1; i >= 0; i--) {
+              if (cfg.edits.ops[i].op && cfg.edits.ops[i].op.startsWith('quitar-')) { cfg.edits.ops.splice(i, 1); break; }
+            }
+            reconstruirPuebloYa(el);
+            programarGuardado();
+            renderPanel();
+            aviso('Último borrado deshecho');
+          }),
+          boton(`🔄 Restaurar (${numBorrados})`, () => {
+            puntoDeshacer();
+            cfg.edits.ops = cfg.edits.ops.filter(o => !o.op || !o.op.startsWith('quitar-'));
+            reconstruirPuebloYa(el);
+            programarGuardado();
+            renderPanel();
+            aviso('Elementos del pueblo restaurados');
+          })
+        ] : [])
+      ),
+      ayuda(enBorrado
+        ? 'Modo activo: pasa el ratón sobre el pueblo para ver el aro rojo y haz clic izquierdo para eliminar ese elemento individual. Pulsa Esc para salir.'
+        : (numBorrados > 0 ? `${numBorrados} elemento(s) eliminado(s) en este pueblo.` : 'Permite eliminar puestos, bancos, fuente, iglesia, taberna, herrería, casas, farolas, árboles, vallas, rocas, murallas o calles.')),
+      titulo('Urbanismo y arquitectura en vivo'),
+      deslizador('Densidad de viviendas', cfg.houseDensity ?? 85, 30, 100, 5, (v, fin) => { if (fin) actCfg('houseDensity', v); }, v => v + '%'),
+      deslizador('Edificios especiales / gremios', cfg.specialCount ?? 6, 2, 10, 1, (v, fin) => { if (fin) actCfg('specialCount', v); }),
+      deslizador('Plantas máximas', cfg.maxFloors ?? 3, 1, 3, 1, (v, fin) => { if (fin) actCfg('maxFloors', v); }),
+      deslizador('Anchura de calles', cfg.roadWidth ?? 7.0, 5, 10, 0.5, (v, fin) => { if (fin) actCfg('roadWidth', v); }, v => v.toFixed(1) + ' m'),
+      deslizador('Sinuosidad de calles', cfg.curve ?? 6.0, 0, 14, 0.5, (v, fin) => { if (fin) actCfg('curve', v); }),
+      deslizador('Árboles del pueblo', cfg.treeDensity ?? 60, 0, 100, 5, (v, fin) => { if (fin) actCfg('treeDensity', v); }, v => v + '%'),
+      selector('Textura de calles', cfg.streetTexture || 'auto', [
+        ['auto', 'Automática por semilla'], ['atlas', 'Clásica del estilo'], ['t01', 'Adoquín río'], ['t02', 'Loseta cuadrada'],
+        ['t03', 'Tierra y grava'], ['t04', 'Sendero rocoso'], ['t05', 'Calzada con musgo'], ['t06', 'Empedrado rústico'],
+        ['t07', 'Camino polvoriento'], ['t08', 'Calzada antigua'], ['t09', 'Lajas grandes'], ['t10', 'Piedra rota']
+      ], v => actCfg('streetTexture', v)),
+      casilla('Farolas en calles y plazas', cfg.hasLamps !== false, v => actCfg('hasLamps', v)),
+      casilla('Vallas y setos en solares', cfg.hasFences !== false, v => actCfg('hasFences', v)),
+      casilla('Jardines y huertos', cfg.hasGardens !== false, v => actCfg('hasGardens', v)),
+      casilla('Mobiliario urbano (fuentes, barriles…)', cfg.hasProps !== false, v => actCfg('hasProps', v)),
+      casilla('Puestos de mercado en la plaza', cfg.puestos !== false, v => actCfg('puestos', v)),
+      casilla('Detalles mágicos / cristales', !!cfg.hasMagic, v => actCfg('hasMagic', v)),
+      titulo('Terreno y salidas hacia los caminos'),
+      selector('Adaptación del terreno', cfg.terrenoModo || 'adaptado', [
+        ['adaptado', 'Pendiente natural (≤20%) + terrazas'],
+        ['terrazas', 'Terrazas escalonadas (bancales)'],
+        ['plano', 'Explanada plana (clásico)']
+      ], v => {
+        puntoDeshacer();
+        el.props.cfg.terrenoModo = v;
+        const reg = E.prepararPueblo(esc, el, { modo: v });
+        escena.actualizarTerreno();
+        tocarZona(reg);
+        rehacerEl();
+        programarGuardado();
+      }),
+      ayuda('Conserva las pendientes naturales ≤20%. Donde el terreno supera el 20%, excava terrazas en la ladera con muros de piedra y rodeos en las calles.'),
+      botones(
+        boton('⛏ Adaptar terreno aquí', () => { puntoDeshacer(); const reg = E.prepararPueblo(esc, el); escena.actualizarTerreno(); tocarZona(reg); rehacerEl(); programarGuardado(); }),
+        boton('👁 Activar pueblo 3D real', () => { escena.setPueblosReales(true); rehacerEl(); enfocar(el.x, el.z, Math.max(70, (el.props.radio || 80) * 1.4)); })
+      ),
+      ayuda((el.props.cfg.exits || []).length ? 'Salidas: ' + el.props.cfg.exits.map(x => Math.round(x.angle) + '° → ' + (x.to || '')).join(' · ') : 'Sin salidas. Haz llegar un camino al pueblo y pulsa «Crear salidas».'),
       botones(
         boton('🔗 Crear salidas', () => { puntoDeshacer(); const n = E.conectarCaminosPueblo(esc, el); escena.construirCaminos(); rehacerEl(); renderPanel(); aviso(n ? n + ' camino(s) unidos: salida donde llega cada uno' : 'Ningún camino llega a este pueblo'); }, '', 'Pone una salida del pueblo donde llega cada camino y lleva el camino hasta ella'),
         boton('↪ Llevar caminos a las salidas', () => { puntoDeshacer(); const n = E.conectarCaminosPueblo(esc, el, { desdeSalidas: true }); escena.construirCaminos(); programarGuardado(); aviso(n ? n + ' camino(s) llevados a sus salidas' : 'Ningún camino llega a este pueblo'); }, '', 'Mantiene las salidas del pueblo y lleva cada camino a la más cercana')),
-      numero('Radio (m)', el.props.radio, 20, 1000, 1, v => { puntoDeshacer(); el.props.radio = v; rehacerEl(); }));
+      numero('Radio (m)', el.props.radio, 20, 1000, 1, v => { puntoDeshacer(); el.props.radio = v; rehacerEl(); })
+    );
   }
   if (el.tipo === 'mazmorra') {
     cuerpo.append(titulo('Interior'), ayuda('La entrada se coloca aquí; el interior (salas, jefe, élites, trampas) se diseña en el Creador de Mazmorras.'),
@@ -1618,6 +1943,115 @@ function panelDisenoFauna(el, rehacerEl) {
   );
 }
 
+function panelDisenoPortal(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (estilo, color, ph, nom) => {
+    puntoDeshacer();
+    p.estilo = estilo; p.color = color; p.piedraPolyHaven = ph;
+    rehacerEl(); renderPanel();
+    aviso('Portal configurado: ' + nom);
+  };
+  cuerpo.append(
+    titulo('Portal mágico de teletransporte'),
+    ayuda('Coloca 2 portales con el mismo «Canal» y pulsa [E] en Modo Prueba para saltar entre ellos.'),
+    botones(
+      boton('🌀 Arcano azul', () => aplicar('arcano', '#46c8ff', 'stone_wall', 'Arco arcano'), p.estilo === 'arcano' ? 'primario' : ''),
+      boton('🔥 Rúnico enano', () => aplicar('runico_enano', '#ffb238', 'medieval_blocks_05', 'Pórtico enano'), p.estilo === 'runico_enano' ? 'primario' : ''),
+      boton('🌿 Feérico', () => aplicar('feerico', '#4cffb8', 'mossy_rock', 'Portal feérico'), p.estilo === 'feerico' ? 'primario' : '')
+    ),
+    tarjetaPolyHaven(
+      'Piedra del arco',
+      p.piedraPolyHaven || 'stone_wall',
+      true,
+      () => abrirModalPolyHaven('Elegir piedra PBR para el portal', p.piedraPolyHaven || 'stone_wall', id => {
+        puntoDeshacer(); p.piedraPolyHaven = id; rehacerEl(); renderPanel();
+      })
+    )
+  );
+}
+
+function panelDisenoCofre(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (estilo, botin, nom) => {
+    puntoDeshacer();
+    p.estilo = estilo; p.botin = botin;
+    rehacerEl(); renderPanel();
+    aviso('Cofre configurado: ' + nom);
+  };
+  cuerpo.append(
+    titulo('Cofre del tesoro interactivo'),
+    ayuda('Acércate en Modo Prueba y pulsa [E] para levantar la tapa y descubrir el tesoro con haz dorado.'),
+    botones(
+      boton('👑 Real (Oro)', () => aplicar('real', 'oro', 'Cofre real'), p.estilo === 'real' ? 'primario' : ''),
+      boton('☠️ Pirata (Reliquia)', () => aplicar('pirata', 'reliquia', 'Cofre pirata'), p.estilo === 'pirata' ? 'primario' : ''),
+      boton('💎 Enano (Gemas)', () => aplicar('enano', 'gemas', 'Arca enana'), p.estilo === 'enano' ? 'primario' : '')
+    )
+  );
+}
+
+function panelDisenoMonolito(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (estilo, ph, nom) => {
+    puntoDeshacer();
+    p.estilo = estilo; p.piedraPolyHaven = ph;
+    rehacerEl(); renderPanel();
+    aviso('Monumento aplicado: ' + nom);
+  };
+  cuerpo.append(
+    titulo('Monolito, estatua o fuente PBR'),
+    ayuda('Interactivo en Modo Prueba: pulsa [E] cerca para activar una bendición de velocidad y salto (+35%, 15 s).'),
+    botones(
+      boton('🗿 Obelisco rúnico', () => aplicar('obelisco_runico', 'stone_wall', 'Obelisco rúnico'), p.estilo === 'obelisco_runico' ? 'primario' : ''),
+      boton('⚔️ Estatua guardián', () => aplicar('estatua_guardian', 'medieval_blocks_05', 'Estatua del guardián'), p.estilo === 'estatua_guardian' ? 'primario' : ''),
+      boton('🪨 Círculo menhires', () => aplicar('menhir_circulo', 'mossy_rock', 'Círculo de menhires'), p.estilo === 'menhir_circulo' ? 'primario' : ''),
+      boton('⛲ Fuente antigua', () => aplicar('fuente_antigua', 'stone_wall', 'Fuente antigua'), p.estilo === 'fuente_antigua' ? 'primario' : '')
+    ),
+    tarjetaPolyHaven(
+      'Piedra del monumento',
+      p.piedraPolyHaven || 'stone_wall',
+      true,
+      () => abrirModalPolyHaven('Elegir piedra PBR para el monumento', p.piedraPolyHaven || 'stone_wall', id => {
+        puntoDeshacer(); p.piedraPolyHaven = id; rehacerEl(); renderPanel();
+      })
+    )
+  );
+}
+
+function panelDisenoMolino(el, rehacerEl) {
+  const p = el.props;
+  const aplicar = (estilo, alto, rAsp, ph, tej, nom) => {
+    puntoDeshacer();
+    p.estilo = estilo; p.alto = alto; p.radioAspas = rAsp; p.piedraPolyHaven = ph; p.tejadoPolyHaven = tej;
+    rehacerEl(); renderPanel();
+    aviso('Mecanismo aplicado: ' + nom);
+  };
+  const tejAct = p.tejadoPolyHaven || (p.estilo === 'noria' ? 'clay_roof_tiles_02' : 'roof_slates_02');
+  cuerpo.append(
+    titulo('Molino de viento / Noria hidráulica'),
+    ayuda('Hito arquitectónico medieval animado con tejado PBR de pizarra o teja y vigas de madera.'),
+    botones(
+      boton('🌬 Molino de viento', () => aplicar('viento', 13, 5.8, 'medieval_blocks_05', 'roof_slates_02', 'Molino de viento'), p.estilo === 'viento' ? 'primario' : ''),
+      boton('💧 Noria de río', () => aplicar('noria', 7.5, 5.2, 'rustic_stone_wall_02', 'clay_roof_tiles_02', 'Noria de agua'), p.estilo === 'noria' ? 'primario' : '')
+    ),
+    tarjetaPolyHaven(
+      'Mampostería del molino',
+      p.piedraPolyHaven || 'medieval_blocks_05',
+      true,
+      () => abrirModalPolyHaven('Elegir piedra PBR para el molino', p.piedraPolyHaven || 'medieval_blocks_05', id => {
+        puntoDeshacer(); p.piedraPolyHaven = id; rehacerEl(); renderPanel();
+      })
+    ),
+    tarjetaPolyHaven(
+      'Tejado PBR (pizarra / teja)',
+      tejAct,
+      true,
+      () => abrirModalPolyHaven('Elegir textura PBR para el tejado', tejAct, id => {
+        puntoDeshacer(); p.tejadoPolyHaven = id; rehacerEl(); renderPanel();
+      })
+    )
+  );
+}
+
 // Tarjeta reutilizable de vista previa y selección de texturas PBR de Poly Haven
 function tarjetaPolyHaven(etiqueta, phId, activo, alElegir, alQuitar, txtQuitar) {
   const idAct = phId || 'rock_wall_04';
@@ -2066,12 +2500,53 @@ $('mod-url-ok').addEventListener('click', () => { const u = $('mod-url-inp').val
 // ---------------------------------------------------------------------------
 function baseRpg() { return (esc.enlaces.rpgBase || E.RPG_BASE).replace(/\/?$/, '/'); }
 function volverAqui() { return location.origin + location.pathname + '?id=' + encodeURIComponent(esc.id); }
+const estudioPueblos = $('estudio-pueblos');
+const estudioPueblosFrame = $('estudio-pueblos-frame');
+const estudioPueblosNombre = $('estudio-pueblos-nombre');
+function cerrarEstudioPueblos() {
+  if (!estudioPueblos) return;
+  estudioPueblos.hidden = true;
+  if (estudioPueblosFrame) estudioPueblosFrame.src = 'about:blank';
+}
+if ($('estudio-pueblos-cerrar')) $('estudio-pueblos-cerrar').addEventListener('click', cerrarEstudioPueblos);
+
+window.addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.tipo === 'pueblo-cancelado') {
+    cerrarEstudioPueblos();
+    return;
+  }
+  if (e.data.tipo === 'pueblo-guardado' && e.data.cfg) {
+    const el = E.buscarElemento(esc, e.data.townId);
+    cerrarEstudioPueblos();
+    if (el) {
+      puntoDeshacer();
+      el.props.cfg = Object.assign({}, el.props.cfg, e.data.cfg);
+      el.props.radio = Math.max(el.props.radio || 0, E.radioPueblo(el.props.cfg.size));
+      if (E.conectarCaminosPueblo(esc, el, { desdeSalidas: true })) escena.construirCaminos();
+      escena.setPueblosReales(true);
+      escena.actualizarElemento(el);
+      seleccionar(el.id);
+      enfocar(el.x, el.z, Math.max(70, el.props.radio * 1.6));
+      renderPanel();
+      programarGuardado();
+      aviso('Diseño de «' + el.nombre + '» aplicado en vivo');
+    }
+  }
+});
+
 async function abrirCreadorPueblos(el) {
   await guardarYa();
   if (!(el.props.cfg.exits || []).length && E.conectarCaminosPueblo(esc, el)) { escena.construirCaminos(); await guardarYa(); }
   const payload = { sessionId: 'esc:' + esc.id, townId: el.id, name: el.nombre, cfg: el.props.cfg, volver: volverAqui(), claveRetorno: RET_PUEBLO, salidasEditables: true };
-  // El Creador de Pueblos viene incluido en esta app (copia de Creador-de-mundos-Rpg): mismo sitio, la vuelta siempre funciona
-  location.href = 'creador-de-pueblos.html#mundo=' + encodeURIComponent(JSON.stringify(payload));
+  const url = 'creador-de-pueblos.html#mundo=' + encodeURIComponent(JSON.stringify(payload));
+  if (estudioPueblos && estudioPueblosFrame) {
+    if (estudioPueblosNombre) estudioPueblosNombre.textContent = '· ' + (el.nombre || 'Pueblo');
+    estudioPueblosFrame.src = url;
+    estudioPueblos.hidden = false;
+  } else {
+    location.href = url;
+  }
 }
 async function abrirCreadorMazmorras(el) {
   await guardarYa();
@@ -2137,7 +2612,7 @@ $('btn-comparar').addEventListener('click', () => {
 $('btn-probar').addEventListener('click', () => alternarPrueba());
 $('btn-visor').addEventListener('click', async () => { if (prueba.activo) prueba.detener(); await guardarYa(); location.href = 'visor.html?id=' + encodeURIComponent(esc.id); });
 
-let plantillaElegida = 'vacio';
+let plantillaElegida = 'mundo_prueba';
 // Plantillas con tamaño y detalle fijos (el nivel de plataformas): se muestran y no se pueden cambiar
 function fijarTamano(p) {
   const t = $('nv-tam'), r = $('nv-res');
@@ -2252,7 +2727,11 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const hs = ['ver', 'esculpir', 'pintar', 'caminos', 'colocar', 'borrar'];
   if (k >= '1' && k <= '6') return usarHerramienta(hs[+k - 1]);
-  if (k === 'escape') { if (caminoActivo) { caminoActivo = null; dibujarAsas(); renderPanel(); } else seleccionar(null); return; }
+  if (k === 'escape') {
+    if (borrarEnPueblo) { salirBorradoPueblo(true); renderPanel(); aviso('Modo borrado individual desactivado'); return; }
+    if (caminoActivo) { caminoActivo = null; dibujarAsas(); renderPanel(); } else seleccionar(null);
+    return;
+  }
   if (k === 'delete' || k === 'backspace') { if (sel) { puntoDeshacer(); borrar(sel); } return; }
   if (k === 'f') { const el = sel && E.buscarElemento(esc, sel); if (el) enfocar(el.x, el.z, Math.max(40, E.radioElemento(el) * 3)); return; }
   if (k === 'enter' && caminoActivo) { caminoActivo = null; dibujarAsas(); renderPanel(); return; }
@@ -2272,13 +2751,13 @@ window.addEventListener('beforeunload', () => { if (esc) { clearTimeout(guardarT
   let id = urlId;
   if (ret) id = ret.v.sessionId.slice(4);
 
-  // Al estrenar Salas de Moria + antorchas volumétricas reales + gotas cayendo + luz diurna, abre el escenario de demostración una vez (sin borrar los escenarios previos del usuario)
-  const claveDemo = 'escenarios.demo.moria3';
+  // Al estrenar el Mundo de Prueba (Todo en Uno) con praderas floridas y elementos Plan 1+2+3, abre el escenario de exhibición una vez (sin borrar los escenarios previos del usuario)
+  const claveDemo = 'escenarios.demo.mundoPrueba1';
   if (!id && !ret && !localStorage.getItem(claveDemo)) {
     localStorage.setItem(claveDemo, '1');
-    abrirEscenario(E.crear({ plantilla: 'minas_moria', semilla: 77, nombre: 'Salas de Moria' }));
+    abrirEscenario(E.crear({ plantilla: 'mundo_prueba', semilla: 77, nombre: 'Mundo de Prueba (Todo en Uno)' }));
     await guardarYa();
-    aviso('Escenario «Salas de Moria» listo: entra por las Puertas de Durin con 🎮 Probar o añade antorchas/braseros reales y gotas en cualquier cueva.');
+    aviso('Mundo de Prueba (Todo en Uno) listo: pulsa 🎮 Probar y usa [E] en portales, cofres, puertas, fuente y monolitos.');
     return;
   }
 
@@ -2290,12 +2769,19 @@ window.addEventListener('beforeunload', () => { if (esc) { clearTimeout(guardarT
     try { abrirEscenario(E.deserializar(datos).escenario); } catch (e) { console.error(e); datos = null; }
   }
   if (!datos) {
-    abrirEscenario(E.crear({ plantilla: 'minas_moria', semilla: 77, nombre: 'Salas de Moria' }));
+    abrirEscenario(E.crear({ plantilla: 'mundo_prueba', semilla: 77, nombre: 'Mundo de Prueba (Todo en Uno)' }));
     await guardarYa();
-    aviso('Escenario «Salas de Moria» creado. ✨ Nuevo para empezar otro.');
+    aviso('Mundo de Prueba (Todo en Uno) creado. ✨ Nuevo para empezar otro.');
   }
   aplicarRetornos();
 })();
 
-// Acceso para depurar desde la consola
+// Acceso público de API y depuración desde la consola / integraciones
 window.__editor = { get esc() { return esc; }, escena, camara, orbita, prueba, get sdk() { return escena.sdk; }, THREE, abrir: abrirEscenario, guardar: guardarYa, enfocar, seleccionar, usarHerramienta, alternarPrueba };
+crearMundoAPI({
+  modo: 'editor', E, A,
+  getEsc: () => esc,
+  getEscena: () => escena,
+  camara, orbita, prueba,
+  abrir: abrirEscenario, guardar: guardarYa, enfocar, seleccionar, alternarPrueba
+});

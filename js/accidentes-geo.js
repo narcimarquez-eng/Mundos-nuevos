@@ -4050,40 +4050,11 @@ export function crearArcoRocaReal(el, ctx) {
     ? crearMaterialPolyHaven(p.polyHaven, { vertexColors: true, roughness: 0.88, normalScale: 1.35, fallbackCategoria: 'roca' })
     : materialRoca(piedra, 3.0);
 
-  // 1) Cuerpo monolítico esculpido del arco natural
+  // 1) Cuerpo monolítico esculpido del arco natural (roca vista limpia sin láminas artificiales encima)
   const mallaArco = new THREE.Mesh(construirGeometriaArco(vano, alto, grosor, espesor, semilla), matPiedra);
   mallaArco.castShadow = true;
   mallaArco.receiveShadow = true;
   g.add(mallaArco);
-
-  // 2) Capa opcional de hierba / musgo natural coronando el lomo del arco
-  const bio = ctx.esc && ctx.esc.terreno && ctx.esc.terreno.bioma;
-  if (p.musgo !== false && bio !== 'desierto' && bio !== 'volcanico') {
-    const colorCap = bio === 'nevado' ? '#dde6ee' : (bio === 'otono' ? '#8b7b3e' : '#4a7a34');
-    const halfOuter = Math.max(vano * 0.48 + 1.8, vano * 0.68) * 0.88;
-    const segM = 24;
-    const posM = [], idxM = [];
-    for (let i = 0; i <= segM; i++) {
-      const lx = ((i / segM) * 2 - 1) * halfOuter;
-      const pf = perfilArcoRoca(vano, alto, espesor, lx);
-      const wZ = (grosor * 0.42) * (0.85 + Math.sin((i / segM) * Math.PI) * 0.18);
-      posM.push(lx, pf.yTop + 0.08, -wZ);
-      posM.push(lx, pf.yTop + 0.14, 0);
-      posM.push(lx, pf.yTop + 0.08, wZ);
-    }
-    for (let i = 0; i < segM; i++) {
-      const b = i * 3;
-      idxM.push(b, b + 1, b + 3, b + 1, b + 4, b + 3, b + 1, b + 2, b + 4, b + 2, b + 5, b + 4);
-    }
-    const geoM = new THREE.BufferGeometry();
-    geoM.setAttribute('position', new THREE.Float32BufferAttribute(posM, 3));
-    geoM.setIndex(idxM);
-    geoM.computeVertexNormals();
-    const capa = new THREE.Mesh(geoM, new THREE.MeshStandardMaterial({ color: colorCap, roughness: 0.94 }));
-    capa.receiveShadow = true;
-    capa.castShadow = false;
-    g.add(capa);
-  }
 
   // 3) Bloques de anclaje al pie de los dos pilares para evitar flotaciones en laderas
   const xPie = vano * 0.58;
@@ -6294,7 +6265,7 @@ export function crearFumarolaLavaReal(el, ctx) {
 
   // Instanciar todas las rocas basálticas en 1 solo draw call
   if (rocas.length) {
-    const geoR = geoRocaForma('angulosa');
+    const geoR = geoRocaForma('bloque', ((p.semilla || 1) | 0) % 3).clone();
     prepararGeoDetalle(geoR, 2.0, 0.85);
     const imR = new THREE.InstancedMesh(geoR, matBasalto, rocas.length);
     const dummy = new THREE.Object3D();
@@ -7190,6 +7161,1323 @@ export function crearFaunaReal(el, ctx) {
 
   return g;
 }
+
+// ---------------------------------------------------------------------------
+// 11. PORTAL MÁGICO / TELETRANSPORTE (Arco PBR + vórtice GLSL + runas + salto)
+// ---------------------------------------------------------------------------
+export function crearPortalMagicoReal(el, ctx) {
+  const p = el.props || {};
+  const g = new THREE.Group();
+  const rnd = crearRnd(((p.semilla || 1) * 1931 + (el.id ? el.id.length * 41 : 7)) | 0);
+  const estilo = p.estilo || 'arcano';
+  const ancho = clamp(p.ancho || 3.6, 2.4, 8.0);
+  const alto = clamp(p.alto || 5.4, 3.6, 11.0);
+  const colorHex = p.color || (estilo === 'feerico' ? '#4cffb8' : estilo === 'runico_enano' ? '#ffb238' : '#46c8ff');
+  const colVortice = new THREE.Color(colorHex);
+  const colSec = colVortice.clone().offsetHSL(0.08, 0.05, 0.14);
+  const canal = String(p.canal || 'santuario').trim() || 'santuario';
+  const piedraId = p.piedraPolyHaven || (estilo === 'feerico' ? 'mossy_rock' : 'stone_wall');
+
+  const matPiedra = crearMaterialPolyHaven(piedraId, {
+    roughness: 0.90, normalScale: 1.35, fallbackCategoria: 'roca'
+  });
+  const matPiedraOsc = crearMaterialPolyHaven(piedraId, {
+    roughness: 0.94, normalScale: 1.4, color: new THREE.Color('#b6b2aa'), fallbackCategoria: 'roca'
+  });
+  const matRuna = new THREE.MeshStandardMaterial({
+    color: colVortice,
+    emissive: colVortice,
+    emissiveIntensity: 2.2,
+    roughness: 0.25,
+    metalness: 0.15
+  });
+
+  const bloqueP = (w, h, d, x, y, z, rx, ry, rz, mat) => {
+    const geo = prepararGeoDetalle(new THREE.BoxGeometry(w, h, d), 2.1, 0.95);
+    const m = new THREE.Mesh(geo, mat || matPiedra);
+    m.position.set(x, y, z);
+    if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
+
+  // 1) Plataforma escalonada de piedra sólidamente anclada al terreno
+  const gr = clamp(ancho * 0.24, 0.85, 1.85);
+  const wBase = ancho + gr * 2.55;
+  const dBase = gr * 2.45;
+  // Faldón subterráneo para que nunca flote en pendientes
+  bloqueP(wBase * 1.02, 1.5, dBase * 1.02, 0, -0.75, 0, 0, 0, 0, matPiedraOsc);
+  bloqueP(wBase, 0.34, dBase, 0, 0.17, 0, 0, 0, 0, matPiedraOsc);
+  bloqueP(wBase * 0.86, 0.28, dBase * 0.78, 0, 0.48, 0, 0, 0, 0, matPiedra);
+  const yUmbral = 0.62;
+
+  // 2) Jambas esculpidas y arco de dovelas talladas
+  const rxVano = ancho * 0.5;
+  const hJamba = Math.max(1.8, alto - rxVano * 0.88 - yUmbral);
+  const xPilar = rxVano + gr * 0.52;
+
+  for (const sgn of [-1, 1]) {
+    // Plinto inferior
+    bloqueP(gr * 1.24, 0.65, gr * 1.32, sgn * xPilar, yUmbral + 0.32, 0, 0, 0, 0, matPiedraOsc);
+    // Cuerpo de la jamba
+    bloqueP(gr, hJamba, gr * 1.08, sgn * xPilar, yUmbral + 0.48 + hJamba * 0.5, 0, 0, 0, 0, matPiedra);
+    // Capitel moldurado
+    bloqueP(gr * 1.22, 0.38, gr * 1.28, sgn * xPilar, yUmbral + 0.48 + hJamba + 0.14, 0, 0, 0, 0, matPiedraOsc);
+    // Runas incrustadas luminosas en la cara frontal y trasera de cada jamba
+    const nRunas = 3;
+    for (let r = 0; r < nRunas; r++) {
+      const yr = yUmbral + 1.0 + (r + 0.4) * (hJamba - 0.8) / nRunas;
+      for (const cara of [-1, 1]) {
+        const runa = new THREE.Mesh(new THREE.BoxGeometry(gr * 0.34, 0.22, 0.08), matRuna);
+        runa.position.set(sgn * xPilar, yr, cara * (gr * 0.55));
+        runa.rotation.z = (r % 2 === 0 ? 0.35 : -0.35) * sgn;
+        g.add(runa);
+      }
+    }
+  }
+
+  // Arco superior de dovelas
+  const yCentroArco = yUmbral + 0.48 + hJamba;
+  const rArco = rxVano + gr * 0.50;
+  const nDov = estilo === 'runico_enano' ? 9 : 11;
+  for (let i = 0; i < nDov; i++) {
+    const t0 = (i + 0.5) / nDov;
+    const ang = t0 * Math.PI;
+    const dx = -Math.cos(ang) * rArco;
+    const dy = Math.sin(ang) * rArco * 0.94;
+    const esClave = i === Math.floor(nDov / 2);
+    const wD = (Math.PI * rArco / nDov) * (esClave ? 1.16 : 1.08);
+    const hD = gr * (esClave ? 1.38 : 1.06);
+    const dD = gr * (esClave ? 1.28 : 1.12);
+    bloqueP(wD, hD, dD, dx, yCentroArco + dy, 0, 0, 0, ang - Math.PI * 0.5, esClave ? matPiedraOsc : matPiedra);
+    if (esClave) {
+      const gema = new THREE.Mesh(new THREE.OctahedronGeometry(gr * 0.34, 0), matRuna);
+      gema.position.set(0, yCentroArco + dy, 0);
+      gema.scale.set(0.7, 1.15, 1.3);
+      g.add(gema);
+    }
+  }
+
+  // Musgo decorativo en portales feéricos
+  if (estilo === 'feerico') {
+    const matMusgo = new THREE.MeshStandardMaterial({ color: '#3b6434', roughness: 0.96, metalness: 0.0 });
+    for (let k = 0; k < 12; k++) {
+      const sgn = k % 2 === 0 ? -1 : 1;
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + rnd() * 0.25, 0), matMusgo);
+      m.position.set(sgn * (xPilar + (rnd() - 0.5) * gr), yUmbral + rnd() * (hJamba + 1.2), (rnd() - 0.5) * gr);
+      m.scale.set(1.2, 0.55, 1.0);
+      g.add(m);
+    }
+  }
+
+  // 3) Membrana de vórtice arcano animado (ShaderMaterial GLSL con espiral fluida y halo en bordes)
+  const uTiempo = { value: 0 };
+  const uPulso = { value: 0 };
+  const vShader = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+  const fShader = `
+    uniform float uTiempo;
+    uniform float uPulso;
+    uniform vec3 uColorA;
+    uniform vec3 uColorB;
+    varying vec2 vUv;
+    float hash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+    void main() {
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p);
+      if (r > 1.0) discard;
+      float ang = atan(p.y, p.x);
+      float spiral = ang * 3.0 + r * 9.0 - uTiempo * (3.2 + uPulso * 4.5);
+      float n1 = noise(vec2(spiral * 0.65, r * 5.0 - uTiempo * 1.4));
+      float n2 = noise(vec2(ang * 4.0 - uTiempo * 1.6, r * 8.0 + uTiempo * 2.1));
+      float remolino = 0.5 + 0.5 * sin(spiral + n1 * 3.2);
+      float borde = smoothstep(0.62, 0.97, r) * (1.0 - smoothstep(0.96, 1.0, r));
+      float centro = exp(-r * r * 3.8);
+      vec3 col = mix(uColorA * 0.45, uColorB * 1.45, remolino * 0.65 + n2 * 0.35);
+      col += mix(uColorB, vec3(1.0), 0.65) * (borde * 1.6 + centro * 0.85 + uPulso * 1.2);
+      float alpha = (0.48 + 0.34 * remolino + borde * 0.45 + centro * 0.25) * (1.0 - smoothstep(0.92, 1.0, r));
+      alpha = clamp(alpha + uPulso * 0.35, 0.0, 0.96);
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+  const matVortice = new THREE.ShaderMaterial({
+    uniforms: {
+      uTiempo, uPulso,
+      uColorA: { value: colVortice.clone() },
+      uColorB: { value: colSec.clone() }
+    },
+    vertexShader: vShader,
+    fragmentShader: fShader,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending
+  });
+
+  const altoVortice = yCentroArco + rArco * 0.82 - yUmbral;
+  const geoVortice = new THREE.CircleGeometry(1.0, 36);
+  const mallaVortice = new THREE.Mesh(geoVortice, matVortice);
+  mallaVortice.position.set(0, yUmbral + altoVortice * 0.5, 0);
+  mallaVortice.scale.set(rxVano * 1.02, altoVortice * 0.52, 1);
+  mallaVortice.renderOrder = 3;
+  g.add(mallaVortice);
+
+  // 4) Piedras rúnicas flotantes orbitando la clave superior + motas ascendentes
+  const anilloFlotante = new THREE.Group();
+  anilloFlotante.position.set(0, yCentroArco + rArco * 0.4, 0);
+  const piedrasOrb = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const radO = rxVano + gr * 0.85;
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.18 + (i % 2) * 0.06, 0), i % 2 === 0 ? matRuna : matPiedraOsc);
+    m.scale.set(0.7, 1.5, 0.7);
+    anilloFlotante.add(m);
+    piedrasOrb.push({ m, a, radO, yOff: (rnd() - 0.5) * 0.8 });
+  }
+  g.add(anilloFlotante);
+
+  const nMotas = 42;
+  const posM = new Float32Array(nMotas * 3);
+  const velM = new Float32Array(nMotas);
+  const faseM = new Float32Array(nMotas);
+  for (let i = 0; i < nMotas; i++) {
+    posM[i * 3] = (rnd() - 0.5) * ancho * 1.15;
+    posM[i * 3 + 1] = yUmbral + rnd() * altoVortice;
+    posM[i * 3 + 2] = (rnd() - 0.5) * 1.4;
+    velM[i] = 0.55 + rnd() * 0.85;
+    faseM[i] = rnd() * Math.PI * 2;
+  }
+  const geoMotas = new THREE.BufferGeometry();
+  geoMotas.setAttribute('position', new THREE.BufferAttribute(posM, 3));
+  const matMotas = new THREE.PointsMaterial({
+    color: colSec,
+    size: 0.26,
+    map: texturaBruma(),
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const ptsMotas = new THREE.Points(geoMotas, matMotas);
+  g.add(ptsMotas);
+
+  // 5) Luz mágica puntual (1 sola luz gestionada por presupuesto global)
+  let luzP = null;
+  if (p.luz !== false) {
+    luzP = new THREE.PointLight(colVortice, 16, 18, 1.35);
+    luzP.position.set(0, yUmbral + altoVortice * 0.5, 0.5);
+    luzP.userData.intensidadBase = 16;
+    g.add(luzP);
+  }
+
+  let pulso = 0;
+  g.userData.esPortalMagico = true;
+  g.userData.portalEstado = {
+    id: el.id,
+    nombre: el.nombre || 'Portal mágico',
+    canal,
+    radioInteraccion: Math.max(3.6, ancho * 0.98)
+  };
+  g.userData.activarPulso = () => { pulso = 1.0; };
+
+  g.userData.animar = (t, dt) => {
+    const step = clamp(dt || 0.016, 0.001, 0.08);
+    if (pulso > 0) pulso = Math.max(0, pulso - step * 1.15);
+    uTiempo.value = t;
+    uPulso.value = pulso;
+    matRuna.emissiveIntensity = 1.9 + 0.55 * Math.sin(t * 2.6) + pulso * 3.4;
+    if (luzP) {
+      const baseI = 15 + 3.5 * Math.sin(t * 2.8) + pulso * 24;
+      luzP.userData.intensidadBase = baseI;
+      if (luzP.visible) luzP.intensity = baseI;
+    }
+    for (let i = 0; i < piedrasOrb.length; i++) {
+      const o = piedrasOrb[i];
+      const ang = o.a + t * (0.45 + pulso * 1.4);
+      o.m.position.set(Math.cos(ang) * o.radO * 0.65, o.yOff + Math.sin(t * 1.8 + o.a) * 0.35, Math.sin(ang) * 0.95);
+      o.m.rotation.y = t * 1.2 + o.a;
+    }
+    const arr = geoMotas.attributes.position.array;
+    for (let i = 0; i < nMotas; i++) {
+      let y = arr[i * 3 + 1] + velM[i] * step * (1 + pulso * 2.5);
+      if (y > yUmbral + altoVortice + 0.6) {
+        y = yUmbral + 0.1;
+        arr[i * 3] = (Math.sin(t * 3.1 + faseM[i] * 7) * 0.5) * ancho * 0.95;
+      }
+      arr[i * 3 + 1] = y;
+      arr[i * 3] += Math.sin(t * 2.2 + faseM[i]) * step * 0.22;
+    }
+    geoMotas.attributes.position.needsUpdate = true;
+  };
+  g.userData.animar(0, 0.016);
+
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// 12. COFRE DEL TESORO INTERACTIVO (PBR madera + hierro + tapa animada + botín)
+// ---------------------------------------------------------------------------
+export function crearCofreTesoroReal(el, ctx) {
+  const p = el.props || {};
+  const g = new THREE.Group();
+  const rnd = crearRnd(((p.semilla || 1) * 2713 + 17) | 0);
+  const estilo = p.estilo || 'real';
+  const tam = clamp(p.tam || 1.15, 0.65, 2.4);
+  const botin = p.botin || 'oro';
+
+  const w = 1.36 * tam;
+  const hCaja = 0.66 * tam;
+  const prof = 0.84 * tam;
+  const esp = 0.08 * tam;
+
+  const colMad = estilo === 'enano' ? new THREE.Color('#4a3c35') : (estilo === 'pirata' ? new THREE.Color('#6b482e') : new THREE.Color('#7a4b29'));
+  const matMadera = crearMaterialPolyHaven('dark_wood', {
+    roughness: 0.78, normalScale: 1.25, color: colMad, fallbackCategoria: 'madera'
+  });
+  const matMetal = new THREE.MeshStandardMaterial({
+    color: estilo === 'real' ? '#d4a63a' : (estilo === 'enano' ? '#b87d3b' : '#3a3f46'),
+    metalness: estilo === 'pirata' ? 0.72 : 0.85,
+    roughness: estilo === 'pirata' ? 0.42 : 0.28
+  });
+  const matHierro = new THREE.MeshStandardMaterial({
+    color: estilo === 'real' ? '#3a3733' : '#2a2e34',
+    metalness: 0.78,
+    roughness: 0.45
+  });
+  const matOro = new THREE.MeshStandardMaterial({
+    color: '#ffd24a',
+    emissive: '#8f5900',
+    emissiveIntensity: 0.35,
+    metalness: 0.92,
+    roughness: 0.18
+  });
+
+  // 1) Base del cofre (paredes huecas para que el botín se vea dentro al abrir la tapa)
+  const fald = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, 0.26 * tam, prof * 1.04), matHierro);
+  fald.position.set(0, -0.09 * tam, 0);
+  g.add(fald);
+
+  const fondo = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(w, 0.12 * tam, prof), 1.0), matMadera);
+  fondo.position.set(0, 0.06 * tam, 0);
+  fondo.castShadow = true; fondo.receiveShadow = true;
+  g.add(fondo);
+
+  const paredes = [
+    [w, hCaja, esp, 0, hCaja * 0.5, prof * 0.5 - esp * 0.5],
+    [w, hCaja, esp, 0, hCaja * 0.5, -prof * 0.5 + esp * 0.5],
+    [esp, hCaja, prof - esp * 2, -w * 0.5 + esp * 0.5, hCaja * 0.5, 0],
+    [esp, hCaja, prof - esp * 2, w * 0.5 - esp * 0.5, hCaja * 0.5, 0]
+  ];
+  for (const [pw, ph, pd, px, py, pz] of paredes) {
+    const m = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(pw, ph, pd), 0.9), matMadera);
+    m.position.set(px, py, pz);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+  }
+
+  // Flejes metálicos de refuerzo + esquineros + asas laterales
+  for (const sx of [-0.46, -0.18, 0.18, 0.46]) {
+    const fleje = new THREE.Mesh(new THREE.BoxGeometry(0.08 * tam, hCaja * 1.02, prof * 1.04), matMetal);
+    fleje.position.set(sx * w, hCaja * 0.5, 0);
+    fleje.castShadow = true;
+    g.add(fleje);
+  }
+  const bandaInf = new THREE.Mesh(new THREE.BoxGeometry(w * 1.03, 0.09 * tam, prof * 1.05), matHierro);
+  bandaInf.position.set(0, 0.08 * tam, 0);
+  g.add(bandaInf);
+
+  // Cerradura frontal dorada
+  const placa = new THREE.Mesh(new THREE.BoxGeometry(0.24 * tam, 0.24 * tam, 0.06 * tam), matMetal);
+  placa.position.set(0, hCaja * 0.84, prof * 0.5 + 0.02 * tam);
+  g.add(placa);
+  const ojo = new THREE.Mesh(new THREE.BoxGeometry(0.05 * tam, 0.11 * tam, 0.07 * tam), matHierro);
+  ojo.position.set(0, hCaja * 0.82, prof * 0.5 + 0.035 * tam);
+  g.add(ojo);
+
+  // Asas metálicas laterales
+  for (const sgn of [-1, 1]) {
+    const asa = new THREE.Mesh(new THREE.TorusGeometry(0.11 * tam, 0.024 * tam, 8, 16), matMetal);
+    asa.position.set(sgn * (w * 0.5 + 0.03 * tam), hCaja * 0.55, 0);
+    asa.rotation.y = Math.PI * 0.5;
+    g.add(asa);
+  }
+
+  // 2) Botín interior (montón de monedas de oro, gemas o reliquia brillante)
+  const grpBotin = new THREE.Group();
+  const geoMonton = new THREE.SphereGeometry(w * 0.42, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  geoMonton.scale(1.0, 0.42, (prof / w) * 0.86);
+  const monton = new THREE.Mesh(geoMonton, matOro);
+  monton.position.set(0, hCaja * 0.56, 0);
+  grpBotin.add(monton);
+
+  // Monedas individuales y gemas preciosas incrustadas sobre el montón
+  const paletaGemas = botin === 'gemas'
+    ? ['#38d8ff', '#45ff98', '#c66bff', '#ffe052']
+    : (botin === 'reliquia' ? ['#fff2a8', '#52e0ff', '#ff6452'] : ['#ff3a48', '#42d4ff', '#ffd54a', '#48e878']);
+  for (let i = 0; i < 16; i++) {
+    const colG = paletaGemas[i % paletaGemas.length];
+    const esMoneda = botin === 'oro' && i < 10;
+    const matG = esMoneda ? matOro : new THREE.MeshStandardMaterial({
+      color: colG, emissive: colG, emissiveIntensity: 0.95, roughness: 0.14, metalness: 0.25
+    });
+    const m = new THREE.Mesh(
+      esMoneda ? new THREE.CylinderGeometry(0.065 * tam, 0.065 * tam, 0.022 * tam, 10) : new THREE.OctahedronGeometry((0.065 + rnd() * 0.045) * tam, 0),
+      matG
+    );
+    const a = rnd() * Math.PI * 2;
+    const rr = rnd() * 0.72;
+    m.position.set(Math.cos(a) * w * 0.36 * rr, hCaja * (0.72 + (1 - rr) * 0.14), Math.sin(a) * prof * 0.34 * rr);
+    m.rotation.set(rnd() * Math.PI, rnd() * Math.PI, rnd() * Math.PI);
+    grpBotin.add(m);
+  }
+  if (botin === 'reliquia') {
+    const caliz = new THREE.Mesh(new THREE.CylinderGeometry(0.13 * tam, 0.05 * tam, 0.28 * tam, 12), matOro);
+    caliz.position.set(0, hCaja * 0.96, 0);
+    grpBotin.add(caliz);
+  }
+  g.add(grpBotin);
+
+  // 3) Tapa abovedada con pivote en el borde trasero (se abre suavemente al interactuar con E)
+  const pivTapa = new THREE.Group();
+  pivTapa.position.set(0, hCaja, -prof * 0.5);
+  const rTapa = prof * 0.5;
+  const geoTapa = new THREE.CylinderGeometry(rTapa, rTapa, w, 16, 1, false, 0, Math.PI);
+  geoTapa.rotateZ(Math.PI * 0.5);
+  geoTapa.rotateX(-Math.PI * 0.5);
+  prepararGeoDetalle(geoTapa, 0.9);
+  const mallaTapa = new THREE.Mesh(geoTapa, matMadera);
+  mallaTapa.position.set(0, 0, prof * 0.5);
+  mallaTapa.castShadow = true; mallaTapa.receiveShadow = true;
+  pivTapa.add(mallaTapa);
+
+  for (const sx of [-0.46, -0.18, 0.18, 0.46]) {
+    const arcoM = new THREE.Mesh(
+      new THREE.CylinderGeometry(rTapa * 1.035, rTapa * 1.035, 0.085 * tam, 16, 1, false, 0, Math.PI),
+      matMetal
+    );
+    arcoM.rotation.z = Math.PI * 0.5;
+    arcoM.rotation.x = -Math.PI * 0.5;
+    arcoM.position.set(sx * w, 0, prof * 0.5);
+    pivTapa.add(arcoM);
+  }
+  // Bisagras traseras
+  for (const sx of [-0.30, 0.30]) {
+    const bis = new THREE.Mesh(new THREE.CylinderGeometry(0.038 * tam, 0.038 * tam, 0.16 * tam, 8), matHierro);
+    bis.rotation.z = Math.PI * 0.5;
+    bis.position.set(sx * w, 0, 0);
+    pivTapa.add(bis);
+  }
+  g.add(pivTapa);
+
+  // 4) Haz dorado y chispas mágicas que brotan al abrir el cofre
+  const colBrillo = new THREE.Color(botin === 'gemas' ? '#62e8ff' : '#ffd55a');
+  const matHaz = new THREE.MeshBasicMaterial({
+    color: colBrillo,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending
+  });
+  const haz = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.72, w * 0.30, 2.2 * tam, 16, 1, true), matHaz);
+  haz.position.set(0, hCaja + 1.0 * tam, 0);
+  g.add(haz);
+
+  const nChispas = 26;
+  const posC = new Float32Array(nChispas * 3);
+  const velC = new Float32Array(nChispas);
+  for (let i = 0; i < nChispas; i++) {
+    posC[i * 3] = (rnd() - 0.5) * w * 0.75;
+    posC[i * 3 + 1] = hCaja + rnd() * 1.9 * tam;
+    posC[i * 3 + 2] = (rnd() - 0.5) * prof * 0.72;
+    velC[i] = 0.45 + rnd() * 0.65;
+  }
+  const geoC = new THREE.BufferGeometry();
+  geoC.setAttribute('position', new THREE.BufferAttribute(posC, 3));
+  const matC = new THREE.PointsMaterial({
+    color: colBrillo, size: 0.20 * tam, map: texturaBruma(),
+    transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const ptsC = new THREE.Points(geoC, matC);
+  g.add(ptsC);
+
+  let luzCofre = null;
+  if (p.luz !== false) {
+    luzCofre = new THREE.PointLight(colBrillo, p.abierto ? 12 : 0.1, 11 * tam, 1.45);
+    luzCofre.position.set(0, hCaja + 0.65 * tam, 0.15 * tam);
+    luzCofre.userData.intensidadBase = p.abierto ? 12 : 0;
+    g.add(luzCofre);
+  }
+
+  let abierto = !!p.abierto;
+  let apertura = abierto ? 1 : 0;
+
+  const estado = {
+    id: el.id,
+    nombre: el.nombre || 'Cofre del tesoro',
+    abierto,
+    botin,
+    radioInteraccion: Math.max(2.9, 2.6 * tam)
+  };
+  g.userData.esCofreTesoro = true;
+  g.userData.cofreEstado = estado;
+  g.userData.alternar = () => {
+    abierto = !abierto;
+    estado.abierto = abierto;
+    return abierto;
+  };
+
+  g.userData.animar = (t, dt) => {
+    const step = clamp(dt || 0.016, 0.001, 0.08);
+    const objetivo = abierto ? 1 : 0;
+    apertura += (objetivo - apertura) * Math.min(1, step * 5.8);
+    pivTapa.rotation.x = -apertura * 1.68;
+    const pulso = 0.85 + 0.15 * Math.sin(t * 3.4);
+    matHaz.opacity = apertura * 0.24 * pulso;
+    haz.visible = apertura > 0.02;
+    matC.opacity = apertura * 0.92;
+    ptsC.visible = apertura > 0.02;
+    if (luzCofre) {
+      const iLuz = apertura * 13 * pulso;
+      luzCofre.userData.intensidadBase = iLuz;
+      luzCofre.visible = iLuz > 0.15;
+      if (luzCofre.visible) luzCofre.intensity = iLuz;
+    }
+    if (apertura > 0.02) {
+      const arr = geoC.attributes.position.array;
+      for (let i = 0; i < nChispas; i++) {
+        arr[i * 3 + 1] += velC[i] * step;
+        if (arr[i * 3 + 1] > hCaja + 2.2 * tam) {
+          arr[i * 3 + 1] = hCaja + 0.15 * tam;
+          arr[i * 3] = Math.sin(t * 4 + i * 2.1) * w * 0.35;
+        }
+      }
+      geoC.attributes.position.needsUpdate = true;
+    }
+  };
+  g.userData.animar(0, 0.016);
+
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// 13. MONOLITOS, ESTATUAS GUARDIANAS, MENHIRES Y FUENTES ANTIGUAS PBR
+// ---------------------------------------------------------------------------
+export function crearMonolitoReal(el, ctx) {
+  const p = el.props || {};
+  const g = new THREE.Group();
+  const rnd = crearRnd(((p.semilla || 1) * 3541 + 29) | 0);
+  const estilo = p.estilo || 'obelisco_runico';
+  const tam = clamp(p.tam || 1.2, 0.6, 2.6);
+  const piedraId = p.piedraPolyHaven || 'stone_wall';
+  const colRuna = new THREE.Color(p.colorRunas || '#4ae6ff');
+  const musgo = clamp(p.musgo == null ? 0.75 : p.musgo, 0, 1.5);
+
+  const matPiedra = crearMaterialPolyHaven(piedraId, { roughness: 0.90, normalScale: 1.35, fallbackCategoria: 'roca' });
+  const matPiedraOsc = crearMaterialPolyHaven(piedraId, { roughness: 0.94, normalScale: 1.4, color: new THREE.Color('#aaa7a0'), fallbackCategoria: 'roca' });
+  const matRuna = new THREE.MeshStandardMaterial({
+    color: colRuna, emissive: colRuna, emissiveIntensity: 2.0, roughness: 0.22, metalness: 0.15
+  });
+  const matMusgo = new THREE.MeshStandardMaterial({ color: '#3e6232', roughness: 0.96, metalness: 0.0 });
+
+  let luzM = null;
+  let cristalTop = null;
+  let ptsAgua = null;
+  let aguaMeta = null;
+  let ondasFuente = [];
+  let anillosM = [];
+
+  if (estilo === 'obelisco_runico') {
+    // Pedestal octogonal + obelisco monolítico tallado + bandas rúnicas + cristal flotante
+    const fald = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(2.1 * tam, 2.3 * tam, 1.3, 8), 2.0), matPiedraOsc);
+    fald.position.y = -0.65;
+    g.add(fald);
+    const base1 = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(1.95 * tam, 2.15 * tam, 0.45 * tam, 8), 2.0), matPiedraOsc);
+    base1.position.y = 0.22 * tam; base1.castShadow = true; base1.receiveShadow = true; g.add(base1);
+    const base2 = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(1.35 * tam, 1.6 * tam, 0.55 * tam, 8), 1.8), matPiedra);
+    base2.position.y = 0.72 * tam; base2.castShadow = true; base2.receiveShadow = true; g.add(base2);
+
+    const hOb = 5.4 * tam;
+    const fuste = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(0.48 * tam, 0.92 * tam, hOb, 4), 2.0), matPiedra);
+    fuste.position.y = 0.98 * tam + hOb * 0.5;
+    fuste.rotation.y = Math.PI * 0.25;
+    fuste.castShadow = true; fuste.receiveShadow = true;
+    g.add(fuste);
+
+    const piramide = new THREE.Mesh(prepararGeoDetalle(new THREE.ConeGeometry(0.48 * tam, 0.95 * tam, 4), 1.4), matPiedraOsc);
+    piramide.position.y = 0.98 * tam + hOb + 0.47 * tam;
+    piramide.rotation.y = Math.PI * 0.25;
+    piramide.castShadow = true;
+    g.add(piramide);
+
+    // Anillos de runas talladas incrustadas en el obelisco
+    for (let i = 0; i < 4; i++) {
+      const f = (i + 0.6) / 4.2;
+      const rAn = (0.92 * (1 - f) + 0.48 * f) * tam * 0.76;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(rAn * 2.02, 0.14 * tam, rAn * 2.02), matRuna);
+      band.position.y = 1.0 * tam + f * hOb;
+      g.add(band);
+      anillosM.push(band);
+    }
+
+    // Cristal flotante rotatorio en la cúspide
+    cristalTop = new THREE.Mesh(new THREE.OctahedronGeometry(0.46 * tam, 0), matRuna);
+    cristalTop.scale.set(0.72, 1.55, 0.72);
+    cristalTop.position.y = 1.0 * tam + hOb + 1.65 * tam;
+    g.add(cristalTop);
+
+    if (p.luz !== false) {
+      luzM = new THREE.PointLight(colRuna, 14, 17 * tam, 1.38);
+      luzM.position.y = 1.0 * tam + hOb * 0.75;
+      luzM.userData.intensidadBase = 14;
+      g.add(luzM);
+    }
+  } else if (estilo === 'estatua_guardian') {
+    // Estatua monumental de caballero guardián de piedra con espada apoyada en el suelo
+    const matEst = crearMaterialPolyHaven(piedraId, { roughness: 0.88, normalScale: 1.2, color: new THREE.Color('#c2bfb8'), fallbackCategoria: 'roca' });
+    const addPart = (geo, x, y, z, rx, ry, rz, mat) => {
+      prepararGeoDetalle(geo, 1.8);
+      const m = new THREE.Mesh(geo, mat || matEst);
+      m.position.set(x * tam, y * tam, z * tam);
+      if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0);
+      m.castShadow = true; m.receiveShadow = true;
+      g.add(m);
+      return m;
+    };
+    // Plinto escalonado con faldón
+    addPart(new THREE.BoxGeometry(2.8 * tam, 1.4, 2.8 * tam), 0, -0.7 / tam, 0, 0, 0, 0, matPiedraOsc);
+    addPart(new THREE.BoxGeometry(2.6 * tam, 0.55 * tam, 2.6 * tam), 0, 0.27, 0, 0, 0, 0, matPiedraOsc);
+    addPart(new THREE.BoxGeometry(2.0 * tam, 0.75 * tam, 2.0 * tam), 0, 0.90, 0, 0, 0, 0, matPiedra);
+    const y0 = 1.28;
+    // Piernas acorazadas
+    addPart(new THREE.CylinderGeometry(0.28 * tam, 0.34 * tam, 1.65 * tam, 8), -0.38, y0 + 0.82, 0.04);
+    addPart(new THREE.CylinderGeometry(0.28 * tam, 0.34 * tam, 1.65 * tam, 8), 0.38, y0 + 0.82, 0.04);
+    // Túnica y coraza
+    addPart(new THREE.CylinderGeometry(0.72 * tam, 0.54 * tam, 1.55 * tam, 8), 0, y0 + 2.30, 0);
+    // Capa de piedra fluida por la espalda
+    addPart(new THREE.BoxGeometry(1.45 * tam, 2.85 * tam, 0.26 * tam), 0, y0 + 1.60, -0.52, 0.08, 0, 0, matPiedraOsc);
+    // Hombreras monumentales
+    addPart(new THREE.SphereGeometry(0.46 * tam, 10, 8), -0.90, y0 + 2.95, 0.04);
+    addPart(new THREE.SphereGeometry(0.46 * tam, 10, 8), 0.90, y0 + 2.95, 0.04);
+    // Brazos cruzados hacia el frente sosteniendo la empuñadura de la gran espada
+    addPart(new THREE.CylinderGeometry(0.21 * tam, 0.24 * tam, 1.35 * tam, 8), -0.58, y0 + 2.30, 0.45, 0.65, 0, -0.52);
+    addPart(new THREE.CylinderGeometry(0.21 * tam, 0.24 * tam, 1.35 * tam, 8), 0.58, y0 + 2.30, 0.45, 0.65, 0, 0.52);
+    // Yelmo con capucha
+    addPart(new THREE.CylinderGeometry(0.34 * tam, 0.42 * tam, 0.78 * tam, 8), 0, y0 + 3.48, 0.05);
+    addPart(new THREE.ConeGeometry(0.48 * tam, 0.55 * tam, 8), 0, y0 + 3.98, 0.02);
+    // Visor luminoso místico
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42 * tam, 0.09 * tam, 0.14 * tam), matRuna);
+    visor.position.set(0, (y0 + 3.50) * tam, 0.36 * tam);
+    g.add(visor);
+    // Gran espada vertical apoyada sobre el pedestal
+    const matEspada = new THREE.MeshStandardMaterial({ color: '#8f969e', metalness: 0.62, roughness: 0.42 });
+    addPart(new THREE.BoxGeometry(0.22 * tam, 2.35 * tam, 0.07 * tam), 0, y0 + 1.18, 0.74, 0, 0, 0, matEspada);
+    addPart(new THREE.BoxGeometry(0.95 * tam, 0.14 * tam, 0.16 * tam), 0, y0 + 2.32, 0.74, 0, 0, 0, matEspada);
+    addPart(new THREE.CylinderGeometry(0.06 * tam, 0.06 * tam, 0.52 * tam, 8), 0, y0 + 2.62, 0.74, 0, 0, 0, matPiedraOsc);
+    cristalTop = new THREE.Mesh(new THREE.OctahedronGeometry(0.16 * tam, 0), matRuna);
+    cristalTop.position.set(0, (y0 + 2.92) * tam, 0.74 * tam);
+    g.add(cristalTop);
+    if (musgo > 0.1) {
+      for (let k = 0; k < 8; k++) {
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24 * tam, 0), matMusgo);
+        m.position.set((rnd() - 0.5) * 1.9 * tam, (0.5 + rnd() * 3.2) * tam, (rnd() - 0.5) * 1.4 * tam);
+        m.scale.set(1.3, 0.45, 1.0);
+        g.add(m);
+      }
+    }
+  } else if (estilo === 'menhir_circulo') {
+    // Círculo druídico de 6 menhires inclinados + mesa de altar rúnica en el centro
+    const radC = 4.6 * tam;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + (rnd() - 0.5) * 0.22;
+      const hM = (3.4 + rnd() * 2.2) * tam;
+      const geoM = prepararGeoDetalle(new THREE.CylinderGeometry((0.36 + rnd() * 0.2) * tam, (0.72 + rnd() * 0.25) * tam, hM + 1.2, 6), 2.0);
+      const men = new THREE.Mesh(geoM, i % 2 === 0 ? matPiedra : matPiedraOsc);
+      men.position.set(Math.cos(a) * radC, hM * 0.5 - 0.55, Math.sin(a) * radC);
+      men.rotation.set((rnd() - 0.5) * 0.18, rnd() * Math.PI, (rnd() - 0.5) * 0.18);
+      men.castShadow = true; men.receiveShadow = true;
+      g.add(men);
+      // Glifo luminoso interior mirando al altar
+      const glifo = new THREE.Mesh(new THREE.BoxGeometry(0.22 * tam, 0.65 * tam, 0.08 * tam), matRuna);
+      glifo.position.set(Math.cos(a) * (radC - 0.58 * tam), hM * 0.46, Math.sin(a) * (radC - 0.58 * tam));
+      glifo.lookAt(0, hM * 0.46, 0);
+      g.add(glifo);
+    }
+    // Altar central
+    const altBase = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(1.35 * tam, 1.65 * tam, 1.4, 8), 1.6), matPiedraOsc);
+    altBase.position.y = 0.05; altBase.castShadow = true; altBase.receiveShadow = true; g.add(altBase);
+    const altLosa = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(1.55 * tam, 1.45 * tam, 0.34 * tam, 8), 1.6), matPiedra);
+    altLosa.position.y = 0.88 * tam; altLosa.castShadow = true; altLosa.receiveShadow = true; g.add(altLosa);
+    const sello = new THREE.Mesh(new THREE.RingGeometry(0.55 * tam, 0.92 * tam, 24), matRuna);
+    sello.rotation.x = -Math.PI * 0.5;
+    sello.position.y = 1.07 * tam;
+    g.add(sello);
+    if (p.luz !== false) {
+      luzM = new THREE.PointLight(colRuna, 13, 18 * tam, 1.4);
+      luzM.position.y = 1.9 * tam;
+      luzM.userData.intensidadBase = 13;
+      g.add(luzM);
+    }
+  } else {
+    // 'fuente_antigua': Fuente monumental PBR con basamento escalonado, 2 tazas torneadas, surtidores de bronce,
+    // agua animada con normales duales, cáusticas, Fresnel, chorros parabólicos volumétricos y espuma de impacto
+    const rPila = 3.05 * tam;
+    const hBorde = 0.92 * tam;
+    const fald = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(rPila * 1.15, rPila * 1.24, 1.45, 8), 2.0), matPiedraOsc);
+    fald.position.y = -0.72;
+    g.add(fald);
+
+    // 2 peldaños octogonales labrados de asiento
+    const step1 = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(rPila * 1.22, rPila * 1.26, 0.22 * tam, 8), 2.0), matPiedraOsc);
+    step1.position.y = 0.11 * tam; step1.castShadow = step1.receiveShadow = true; g.add(step1);
+    const step2 = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(rPila * 1.10, rPila * 1.13, 0.20 * tam, 8), 2.0), matPiedra);
+    step2.position.y = 0.30 * tam; step2.castShadow = step2.receiveShadow = true; g.add(step2);
+
+    const yBase = 0.36 * tam;
+    const matPiedraHumeda = matPiedraOsc.clone();
+    matPiedraHumeda.color = new THREE.Color('#5a6b70');
+    matPiedraHumeda.roughness = 0.24;
+    matPiedraHumeda.metalness = 0.12;
+    const matBronceF = new THREE.MeshStandardMaterial({ color: '#7a5d3b', roughness: 0.32, metalness: 0.84 });
+
+    // Suelo húmedo interior del vaso + murete octogonal con pilastras esquineras y albardilla
+    const sueloVaso = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(rPila * 0.96, rPila * 0.98, 0.18 * tam, 8), 2.0), matPiedraHumeda);
+    sueloVaso.position.y = yBase + 0.09 * tam; sueloVaso.receiveShadow = true; g.add(sueloVaso);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const segW = 2 * rPila * Math.tan(Math.PI / 8) * 1.04;
+      const muro = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(segW, hBorde, 0.42 * tam), 1.6), matPiedra);
+      muro.position.set(Math.sin(a) * (rPila - 0.18 * tam), yBase + hBorde * 0.5, Math.cos(a) * (rPila - 0.18 * tam));
+      muro.rotation.y = a; muro.castShadow = muro.receiveShadow = true; g.add(muro);
+
+      const alb = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(segW * 1.05, 0.16 * tam, 0.58 * tam), 1.5), matPiedraOsc);
+      alb.position.set(Math.sin(a) * (rPila - 0.18 * tam), yBase + hBorde + 0.07 * tam, Math.cos(a) * (rPila - 0.18 * tam));
+      alb.rotation.y = a; alb.castShadow = alb.receiveShadow = true; g.add(alb);
+
+      const ac = (i / 8) * Math.PI * 2;
+      const pil = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(0.38 * tam, hBorde + 0.12 * tam, 0.38 * tam), 1.4), matPiedraOsc);
+      pil.position.set(Math.sin(ac) * (rPila + 0.02 * tam), yBase + hBorde * 0.52, Math.cos(ac) * (rPila + 0.02 * tam));
+      pil.rotation.y = ac; pil.castShadow = pil.receiveShadow = true; g.add(pil);
+    }
+
+    // Columna escultórica torneada (LatheGeometry) con doble taza y pináculo
+    const ptsF = [
+      new THREE.Vector2(0.01, 0.0), new THREE.Vector2(0.84, 0.0), new THREE.Vector2(0.80, 0.24),
+      new THREE.Vector2(0.58, 0.44), new THREE.Vector2(0.48, 0.96), new THREE.Vector2(0.62, 1.26),
+      new THREE.Vector2(0.46, 1.54), new THREE.Vector2(1.30, 1.86), new THREE.Vector2(1.38, 2.06),
+      new THREE.Vector2(1.24, 2.08), new THREE.Vector2(1.10, 1.92), new THREE.Vector2(0.40, 1.82),
+      new THREE.Vector2(0.36, 2.46), new THREE.Vector2(0.44, 2.74), new THREE.Vector2(0.76, 2.98),
+      new THREE.Vector2(0.82, 3.12), new THREE.Vector2(0.68, 3.12), new THREE.Vector2(0.28, 2.98),
+      new THREE.Vector2(0.20, 3.46), new THREE.Vector2(0.28, 3.62), new THREE.Vector2(0.12, 3.92),
+      new THREE.Vector2(0.01, 4.04)
+    ].map(v => new THREE.Vector2(v.x * tam, v.y * tam));
+    const colLathe = new THREE.Mesh(prepararGeoDetalle(new THREE.LatheGeometry(ptsF, 16), 1.8), matPiedra);
+    colLathe.position.y = yBase + 0.08 * tam;
+    colLathe.castShadow = colLathe.receiveShadow = true;
+    g.add(colLathe);
+
+    const remateBronce = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * tam, 0.20 * tam, 0.20 * tam, 8), matBronceF);
+    remateBronce.position.y = yBase + 4.04 * tam;
+    g.add(remateBronce);
+    cristalTop = new THREE.Mesh(new THREE.OctahedronGeometry(0.22 * tam, 0), matRuna);
+    cristalTop.position.y = yBase + 4.44 * tam;
+    g.add(cristalTop);
+
+    // Shader realista de espejo de agua y chorros animados
+    const uTiempoF = { value: 0 };
+    const tNormF = new THREE.TextureLoader().load('assets/agua/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
+    tNormF.wrapS = tNormF.wrapT = THREE.RepeatWrapping;
+    const tCaustF = new THREE.TextureLoader().load('assets/texturas/agua/t03.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; });
+    tCaustF.wrapS = tCaustF.wrapT = THREE.RepeatWrapping;
+    tCaustF.colorSpace = THREE.SRGBColorSpace;
+
+    const crearMatAguaFuente = (rImp, rBas) => {
+      const m = new THREE.MeshPhysicalMaterial({
+        color: '#2a8fa6', roughness: 0.05, metalness: 0.06,
+        clearcoat: 1.0, clearcoatRoughness: 0.04,
+        transparent: true, opacity: 0.88, depthWrite: false, side: THREE.DoubleSide
+      });
+      m.customProgramCacheKey = () => 'fuente-antigua-agua-v2-' + rImp.toFixed(2);
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uTime = uTiempoF;
+        sh.uniforms.tNorm = { value: tNormF };
+        sh.uniforms.tCaust = { value: tCaustF };
+        sh.uniforms.uImpactR = { value: rImp };
+        sh.uniforms.uBasinR = { value: rBas };
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vFLoc;\nvarying vec3 vFWld;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFLoc = position.xz;\nvFWld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vFLoc;\nvarying vec3 vFWld;\nuniform float uTime;\nuniform sampler2D tNorm;\nuniform sampler2D tCaust;\nuniform float uImpactR;\nuniform float uBasinR;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            {
+              vec2 p = vFLoc;
+              float r = length(p);
+              float rN = clamp(r / max(0.3, uBasinR), 0.0, 1.0);
+              float wC = sin(r * 15.0 - uTime * 5.0) * exp(-r * 0.55);
+              float rip = 0.0, foam = 0.0;
+              for (int k = 0; k < 4; k++) {
+                float a = float(k) * 1.5707963;
+                vec2 cI = vec2(cos(a), sin(a)) * uImpactR;
+                float d = length(p - cI);
+                rip += sin(d * 24.0 - uTime * 7.6) * exp(-d * 2.1);
+                foam += exp(-pow((d - 0.13 - 0.05 * sin(uTime * 5.0 + float(k))), 2.0) * 26.0);
+                foam += exp(-pow((d - 0.31 - 0.04 * cos(uTime * 4.1 - float(k))), 2.0) * 16.0) * 0.52;
+              }
+              vec2 n1 = texture2D(tNorm, p * 0.45 + vec2(uTime * 0.07, -uTime * 0.05)).rg * 2.0 - 1.0;
+              vec2 n2 = texture2D(tNorm, p * 0.90 + vec2(-uTime * 0.06, uTime * 0.09)).rg * 2.0 - 1.0;
+              vec2 nC = (n1 + n2 * 0.7) * 0.5 + normalize(p + vec2(0.0001)) * (wC * 0.18 + rip * 0.14);
+              vec3 cA = texture2D(tCaust, p * 0.52 + nC * 0.09 + vec2(uTime * 0.045, uTime * 0.03)).rgb;
+              vec3 cB = texture2D(tCaust, p * 0.80 - nC * 0.07 - vec2(uTime * 0.035, -uTime * 0.05)).rgb;
+              float caust = pow(clamp(dot(cA * cB, vec3(0.45, 0.55, 0.45)) * 2.4, 0.0, 1.0), 1.45);
+              vec3 col = mix(vec3(0.07, 0.33, 0.44), vec3(0.38, 0.76, 0.79), smoothstep(0.18, 0.96, rN));
+              col += vec3(0.16, 0.34, 0.36) * caust * (0.65 + 0.35 * (1.0 - rN));
+              col *= 0.94 + 0.18 * dot(nC, vec2(0.65, 0.76));
+              float esp = clamp(foam * 0.78 + exp(-pow(max(0.0, r - 0.48), 2.0) * 14.0) * 0.40 + smoothstep(0.87, 0.99, rN) * 0.32, 0.0, 0.94);
+              col = mix(col, vec3(0.95, 0.98, 1.0), esp);
+              vec3 V = normalize(cameraPosition - vFWld);
+              vec3 N = normalize(vec3(nC.x * 0.28, 1.0, nC.y * 0.28));
+              float fres = 0.06 + 0.94 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.5);
+              col = mix(col, vec3(0.76, 0.90, 0.98), clamp(fres * 0.70 * (1.0 - esp * 0.6), 0.0, 0.80));
+              vec3 L = normalize(vec3(0.45, 0.82, 0.35));
+              col += vec3(1.0, 0.97, 0.90) * pow(max(dot(reflect(-L, N), V), 0.0), 96.0) * 1.35;
+              diffuseColor.rgb = col;
+              diffuseColor.a = clamp(mix(0.86, 0.66, smoothstep(0.55, 0.98, rN)) + esp * 0.28 + fres * 0.16, 0.62, 0.97);
+            }`);
+      };
+      return m;
+    };
+
+    const matChorro = new THREE.MeshStandardMaterial({
+      color: '#dcf6ff', emissive: '#67c8e0', emissiveIntensity: 0.22,
+      roughness: 0.08, metalness: 0.05, transparent: true, opacity: 0.78, depthWrite: false, side: THREE.DoubleSide
+    });
+    matChorro.customProgramCacheKey = () => 'fuente-antigua-chorro-v2';
+    matChorro.onBeforeCompile = sh => {
+      sh.uniforms.uTime = uTiempoF;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vCUv;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCUv = uv;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vCUv;\nuniform float uTime;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          {
+            float fA = sin(vCUv.x * 26.0 - uTime * 15.0 + sin(vCUv.y * 12.0) * 1.4) * 0.5 + 0.5;
+            float fB = sin(vCUv.x * 48.0 - uTime * 22.0 + vCUv.y * 18.8) * 0.5 + 0.5;
+            float st = smoothstep(0.28, 0.88, fA * 0.6 + fB * 0.4);
+            float tip = smoothstep(0.58, 0.98, vCUv.x);
+            diffuseColor.rgb = mix(vec3(0.62, 0.89, 0.96), vec3(0.96, 0.99, 1.0), clamp(st * 0.72 + tip * 0.55, 0.0, 1.0));
+            diffuseColor.a = clamp(0.42 + st * 0.40 + tip * 0.16, 0.36, 0.92) * smoothstep(0.0, 0.06, vCUv.x);
+          }`);
+    };
+
+    const yAguaMain = yBase + hBorde * 0.80;
+    const yAguaMid = yBase + 2.06 * tam;
+    const yAguaTop = yBase + 3.12 * tam;
+    const rImpMain = 1.82 * tam;
+    const rImpMid = 0.94 * tam;
+
+    // 4 surtidores de bronce + chorros parabólicos volumétricos en cada nivel
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI * 0.5;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const spM = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * tam, 0.095 * tam, 0.30 * tam, 8), matBronceF);
+      spM.position.set(ca * 1.32 * tam, yAguaMid - 0.08 * tam, sa * 1.32 * tam);
+      spM.rotation.z = -ca * 1.32; spM.rotation.x = sa * 1.32;
+      g.add(spM);
+      const cMain = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(ca * 1.38 * tam, yAguaMid - 0.10 * tam, sa * 1.38 * tam),
+        new THREE.Vector3(ca * 1.62 * tam, yAguaMid - 0.22 * tam, sa * 1.62 * tam),
+        new THREE.Vector3(ca * (rImpMain - 0.03 * tam), (yAguaMid + yAguaMain) * 0.50, sa * (rImpMain - 0.03 * tam)),
+        new THREE.Vector3(ca * rImpMain, yAguaMain - 0.02 * tam, sa * rImpMain)
+      ]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(cMain, 14, 0.044 * tam, 6, false), matChorro));
+
+      const a2 = a + Math.PI * 0.25;
+      const ca2 = Math.cos(a2), sa2 = Math.sin(a2);
+      const spT = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * tam, 0.072 * tam, 0.22 * tam, 8), matBronceF);
+      spT.position.set(ca2 * 0.76 * tam, yAguaTop - 0.05 * tam, sa2 * 0.76 * tam);
+      spT.rotation.z = -ca2 * 1.3; spT.rotation.x = sa2 * 1.3;
+      g.add(spT);
+      const cMid = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(ca2 * 0.80 * tam, yAguaTop - 0.06 * tam, sa2 * 0.80 * tam),
+        new THREE.Vector3(ca2 * 0.90 * tam, yAguaTop - 0.24 * tam, sa2 * 0.90 * tam),
+        new THREE.Vector3(ca2 * rImpMid, yAguaMid - 0.02 * tam, sa2 * rImpMid)
+      ]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(cMid, 12, 0.028 * tam, 6, false), matChorro));
+
+      const cTop = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, yBase + 4.08 * tam, 0),
+        new THREE.Vector3(ca * 0.20 * tam, yBase + 4.52 * tam, sa * 0.20 * tam),
+        new THREE.Vector3(ca * 0.44 * tam, yBase + 3.96 * tam, sa * 0.44 * tam),
+        new THREE.Vector3(ca * 0.50 * tam, yAguaTop - 0.02 * tam, sa * 0.50 * tam)
+      ]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(cTop, 12, 0.024 * tam, 6, false), matChorro));
+    }
+
+    // Espejos de agua PBR realistas en las 3 pilas
+    const gAguaMain = new THREE.CircleGeometry(rPila - 0.34 * tam, 32);
+    gAguaMain.rotateX(-Math.PI * 0.5);
+    const mAguaMain = new THREE.Mesh(gAguaMain, crearMatAguaFuente(rImpMain, rPila - 0.34 * tam));
+    mAguaMain.position.y = yAguaMain; g.add(mAguaMain);
+
+    const matAguaTaza = crearMatAguaFuente(rImpMid, 1.18 * tam);
+    const gAguaMid = new THREE.CircleGeometry(1.18 * tam, 24);
+    gAguaMid.rotateX(-Math.PI * 0.5);
+    const mAguaMid = new THREE.Mesh(gAguaMid, matAguaTaza);
+    mAguaMid.position.y = yAguaMid; g.add(mAguaMid);
+
+    const gAguaTop = new THREE.CircleGeometry(0.66 * tam, 20);
+    gAguaTop.rotateX(-Math.PI * 0.5);
+    const mAguaTop = new THREE.Mesh(gAguaTop, matAguaTaza);
+    mAguaTop.position.y = yAguaTop; g.add(mAguaTop);
+
+    // Salpicaduras y bruma animada en los 4 puntos de impacto y la corona superior
+    const nGotas = 128;
+    const posG = new Float32Array(nGotas * 3);
+    const metaG = [];
+    for (let i = 0; i < nGotas; i++) {
+      const esCorona = i >= 96;
+      const cano = i % 4;
+      const aC = cano * Math.PI * 0.5;
+      metaG.push({
+        esCorona,
+        cx: esCorona ? 0 : Math.cos(aC) * rImpMain,
+        cz: esCorona ? 0 : Math.sin(aC) * rImpMain,
+        a: rnd() * Math.PI * 2,
+        spd: (esCorona ? (0.42 + rnd() * 0.34) : (0.34 + rnd() * 0.50)) * tam,
+        vY: (esCorona ? (1.35 + rnd() * 0.78) : (0.92 + rnd() * 0.74)) * tam,
+        fase: rnd(),
+        vel: 1.15 + rnd() * 0.65
+      });
+    }
+    const geoG = new THREE.BufferGeometry();
+    geoG.setAttribute('position', new THREE.BufferAttribute(posG, 3));
+    const matG = new THREE.PointsMaterial({
+      color: '#e6f9ff', size: 0.22 * tam, map: texturaGotaSalpicadura(),
+      transparent: true, opacity: 0.78, depthWrite: false
+    });
+    ptsAgua = new THREE.Points(geoG, matG);
+    ptsAgua.frustumCulled = false;
+    aguaMeta = { metaG, yTop: yBase + 4.06 * tam, yAguaTop, yAgua: yAguaMain, uTiempoF };
+    g.add(ptsAgua);
+  }
+
+  let pulso = 0;
+  g.userData.esMonolito = true;
+  g.userData.monolitoEstado = {
+    id: el.id,
+    nombre: el.nombre || (estilo === 'fuente_antigua' ? 'Fuente antigua' : estilo === 'estatua_guardian' ? 'Estatua del guardián' : 'Monolito ancestral'),
+    estilo,
+    radioInteraccion: (estilo === 'menhir_circulo' ? 5.8 : 4.2) * Math.max(0.85, tam * 0.85)
+  };
+  g.userData.activarBendicion = () => { pulso = 1.0; };
+
+  g.userData.animar = (t, dt) => {
+    const step = clamp(dt || 0.016, 0.001, 0.08);
+    if (pulso > 0) pulso = Math.max(0, pulso - step * 0.85);
+    matRuna.emissiveIntensity = 1.65 + 0.5 * Math.sin(t * 2.4) + pulso * 3.8;
+    if (cristalTop) {
+      cristalTop.rotation.y = t * (1.2 + pulso * 3.5);
+      if (estilo === 'obelisco_runico') {
+        cristalTop.position.y = (1.0 + 5.4 + 1.65) * tam + Math.sin(t * 2.1) * 0.22 * tam;
+      }
+    }
+    if (luzM) {
+      const iL = 13 + 3 * Math.sin(t * 2.5) + pulso * 22;
+      luzM.userData.intensidadBase = iL;
+      if (luzM.visible) luzM.intensity = iL;
+    }
+    if (ptsAgua && aguaMeta) {
+      if (aguaMeta.uTiempoF) aguaMeta.uTiempoF.value = t;
+      const arr = ptsAgua.geometry.attributes.position.array;
+      const { metaG, yTop, yAguaTop, yAgua } = aguaMeta;
+      for (let i = 0; i < metaG.length; i++) {
+        const m = metaG[i];
+        const u = (m.fase + t * m.vel) % 1;
+        const y0 = m.esCorona ? yTop : (yAgua + 0.03 * tam);
+        const gAcc = (m.esCorona ? 2.5 : 2.2) * tam;
+        const rH = m.spd * u;
+        arr[i * 3] = m.cx + Math.cos(m.a) * rH;
+        arr[i * 3 + 1] = Math.max(m.esCorona ? yAguaTop : yAgua, y0 + m.vY * u - 0.5 * gAcc * u * u);
+        arr[i * 3 + 2] = m.cz + Math.sin(m.a) * rH;
+      }
+      ptsAgua.geometry.attributes.position.needsUpdate = true;
+    }
+  };
+  g.userData.animar(0, 0.016);
+
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// 14. MOLINOS DE VIENTO MEDIEVALES Y NORIAS DE AGUA ANIMADAS PBR
+// ---------------------------------------------------------------------------
+export function crearMolinoReal(el, ctx) {
+  const p = el.props || {};
+  const g = new THREE.Group();
+  const rnd = crearRnd(((p.semilla || 1) * 4111 + 53) | 0);
+  const estilo = p.estilo || 'viento';
+  const alto = clamp(p.alto || 12.5, 4.5, 22);
+  const radioAspas = clamp(p.radioAspas || 5.6, 2.0, 9.5);
+  const velocidad = clamp(p.velocidad == null ? 1.0 : p.velocidad, 0.05, 3.0);
+  const piedraId = p.piedraPolyHaven || 'medieval_blocks_05';
+
+  const matPiedra = crearMaterialPolyHaven(piedraId, { roughness: 0.90, normalScale: 1.35, fallbackCategoria: 'roca' });
+  const matPiedraOsc = crearMaterialPolyHaven(piedraId, { roughness: 0.94, normalScale: 1.4, color: new THREE.Color('#a8a39a'), fallbackCategoria: 'roca' });
+  const matMadera = crearMaterialPolyHaven('dark_wood', { roughness: 0.86, normalScale: 1.2, fallbackCategoria: 'madera' });
+  const matMaderaClara = crearMaterialPolyHaven('dark_wood', { roughness: 0.84, normalScale: 1.1, color: new THREE.Color('#b68c5e'), fallbackCategoria: 'madera' });
+  const matHierro = new THREE.MeshStandardMaterial({ color: '#333840', metalness: 0.78, roughness: 0.46 });
+
+  if (estilo === 'viento') {
+    // Torre troncocónica de piedra medieval + techo cónico de madera + 4 aspas enteladas giratorias
+    const rBase = clamp(alto * 0.27, 2.1, 4.4);
+    const rTop = rBase * 0.66;
+    const hTorre = alto * 0.76;
+
+    // Cimiento profundo para terrenos con ladera
+    const cim = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(rBase * 1.08, rBase * 1.18, 2.4, 12), 2.4), matPiedraOsc);
+    cim.position.y = -0.8; cim.receiveShadow = true; g.add(cim);
+
+    // Torre principal
+    const torre = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(rTop, rBase, hTorre, 12), 2.5), matPiedra);
+    torre.position.y = hTorre * 0.5;
+    torre.castShadow = true; torre.receiveShadow = true;
+    g.add(torre);
+
+    // Puerta medieval con dintel de piedra en el lado +Z
+    const marcoP = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(1.75, 2.45, 0.72), 1.4), matPiedraOsc);
+    marcoP.position.set(0, 1.22, rBase * 0.86);
+    marcoP.castShadow = true; g.add(marcoP);
+    const hojaP = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(1.28, 2.12, 0.16), 1.0), matMadera);
+    hojaP.position.set(0, 1.08, rBase * 0.86 + 0.34);
+    g.add(hojaP);
+
+    // Ventanas con postigos de madera en dos alturas
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI * 0.5 + Math.PI * 0.25;
+      const yV = hTorre * (k % 2 === 0 ? 0.44 : 0.68);
+      const rV = rBase + (rTop - rBase) * (yV / hTorre);
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.05, 0.25), matMadera);
+      vent.position.set(Math.sin(a) * (rV - 0.04), yV, Math.cos(a) * (rV - 0.04));
+      vent.rotation.y = a;
+      g.add(vent);
+    }
+
+    // Galería / cornisa de madera con canes y vigas bajo el alero
+    const galeria = new THREE.Mesh(prepararGeoDetalle(new THREE.CylinderGeometry(rTop * 1.16, rTop * 1.08, 0.45, 16), 1.8), matMadera);
+    galeria.position.y = hTorre + 0.16; galeria.castShadow = true; galeria.receiveShadow = true; g.add(galeria);
+
+    // Tejado cónico medieval PBR con pizarra/teja de Poly Haven, UVs cónicos en metros, alero volado, cabrios, buhardilla y veleta
+    const tejadoId = p.tejadoPolyHaven || 'roof_slates_02';
+    const matTecho = crearMaterialPolyHaven(tejadoId, {
+      roughness: 0.84, normalScale: 1.5, fallbackCategoria: 'tejado'
+    });
+    const hCono = alto * 0.30;
+    const rAlero = rTop * 1.32;
+    const yBaseTecho = hTorre + 0.32;
+
+    const uvCono = (geo, rBaseC, hC, escalaU) => {
+      const pos = geo.attributes.position;
+      const uv = new Float32Array(pos.count * 2);
+      const col = new Float32Array(pos.count * 3);
+      const perim = Math.PI * 2 * rBaseC;
+      const hip = Math.hypot(rBaseC, hC);
+      const sc = Math.max(0.8, escalaU || 1.8);
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+        const ang = Math.atan2(px, pz);
+        const u = ((ang / (Math.PI * 2)) + 0.5) * (perim / sc);
+        const v = ((py + hC * 0.5) / hC) * (hip / sc);
+        uv[i * 2] = u; uv[i * 2 + 1] = v;
+        const osc = 0.80 + 0.22 * clamp((py + hC * 0.5) / hC, 0, 1);
+        col[i * 3] = osc; col[i * 3 + 1] = osc * 0.99; col[i * 3 + 2] = osc * 0.97;
+      }
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      return geo;
+    };
+
+    // Faldón inferior acampanado del alero (perfil medieval ligeramente curvado)
+    const hFaldon = hCono * 0.32;
+    const geoFaldon = uvCono(new THREE.CylinderGeometry(rAlero * 0.78, rAlero, hFaldon, 16, 1, false), rAlero, hFaldon, 1.75);
+    const faldon = new THREE.Mesh(geoFaldon, matTecho);
+    faldon.position.y = yBaseTecho + hFaldon * 0.5;
+    faldon.castShadow = true; faldon.receiveShadow = true;
+    g.add(faldon);
+
+    // Cono superior principal con hiladas de pizarra/teja PBR
+    const hConoSup = hCono * 0.78;
+    const geoCono = uvCono(new THREE.ConeGeometry(rAlero * 0.80, hConoSup, 16, 3), rAlero * 0.80, hConoSup, 1.75);
+    const techo = new THREE.Mesh(geoCono, matTecho);
+    techo.position.y = yBaseTecho + hFaldon + hConoSup * 0.5 - 0.06;
+    techo.castShadow = true; techo.receiveShadow = true;
+    g.add(techo);
+
+    // Aro de remate de madera y 12 cabrios/ménsulas bajo el alero
+    const aroAlero = new THREE.Mesh(new THREE.TorusGeometry(rAlero * 0.97, 0.11, 6, 16), matMadera);
+    aroAlero.rotation.x = Math.PI * 0.5;
+    aroAlero.position.y = yBaseTecho + 0.04;
+    g.add(aroAlero);
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const cabrio = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, rTop * 0.42), matMadera);
+      cabrio.position.set(Math.sin(a) * (rTop * 1.12), yBaseTecho - 0.05, Math.cos(a) * (rTop * 1.12));
+      cabrio.rotation.set(0.32, a, 0);
+      g.add(cabrio);
+    }
+
+    // Remate metálico de cumbrera + aguja y veleta medieval en la cúspide
+    const yPunta = yBaseTecho + hFaldon + hConoSup - 0.06;
+    const capMetal = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.55, 8), matHierro);
+    capMetal.position.y = yPunta - 0.12;
+    g.add(capMetal);
+    const mastil = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 1.25, 6), matHierro);
+    mastil.position.y = yPunta + 0.62;
+    g.add(mastil);
+    const veleta = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.20, 0.04), matHierro);
+    veleta.position.set(0.18, yPunta + 0.96, 0);
+    g.add(veleta);
+
+    // Eje horizontal de roble sobresaliendo hacia +Z + rotor con 4 aspas de celosía y tela cruda
+    const yEje = hTorre + 0.58;
+    const zEje = rTop * 1.28;
+    const eje = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, rTop * 1.45, 10), matMadera);
+    eje.rotation.x = Math.PI * 0.5;
+    eje.position.set(0, yEje, rTop * 0.68);
+    eje.castShadow = true; g.add(eje);
+
+    const pivAspas = new THREE.Group();
+    pivAspas.position.set(0, yEje, zEje);
+    const buje = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.52, 10), matHierro);
+    buje.rotation.x = Math.PI * 0.5;
+    pivAspas.add(buje);
+
+    const matLona = new THREE.MeshStandardMaterial({
+      color: '#ece2cc', roughness: 0.88, metalness: 0.0, side: THREE.DoubleSide
+    });
+    const rA = Math.min(radioAspas, yEje - 0.85);
+    for (let i = 0; i < 4; i++) {
+      const aspa = new THREE.Group();
+      aspa.rotation.z = i * Math.PI * 0.5;
+      // Larguero maestro
+      const palo = new THREE.Mesh(new THREE.BoxGeometry(0.20, rA, 0.16), matMaderaClara);
+      palo.position.set(0, rA * 0.5, 0);
+      palo.castShadow = true;
+      aspa.add(palo);
+      // Bastidor de tela ligeramente ladeado (ángulo aerodinámico)
+      const telaGrp = new THREE.Group();
+      telaGrp.rotation.y = 0.16;
+      const wTela = clamp(rA * 0.24, 0.72, 1.45);
+      const lTela = rA * 0.76;
+      const tela = new THREE.Mesh(new THREE.PlaneGeometry(wTela, lTela), matLona);
+      tela.position.set(wTela * 0.52, rA * 0.58, 0.04);
+      tela.castShadow = true;
+      telaGrp.add(tela);
+      // Travesaños de celosía de madera
+      for (let t = 0; t < 5; t++) {
+        const yT = rA * (0.24 + t * 0.17);
+        const trav = new THREE.Mesh(new THREE.BoxGeometry(wTela * 1.05, 0.08, 0.08), matMaderaClara);
+        trav.position.set(wTela * 0.52, yT, 0.02);
+        telaGrp.add(trav);
+      }
+      aspa.add(telaGrp);
+      pivAspas.add(aspa);
+    }
+    g.add(pivAspas);
+
+    g.userData.animar = (t) => {
+      pivAspas.rotation.z = -t * 0.72 * velocidad;
+    };
+    g.userData.animar(0);
+  } else {
+    // 'noria': Molino hidráulico de ribera con caseta de piedra/madera, tejado a dos aguas PBR, rueda de paletas y gotas
+    const rRueda = clamp(radioAspas * 0.52, 1.8, 4.4);
+    const wCaseta = rRueda * 1.55;
+    const hCaseta = Math.max(3.8, rRueda * 1.55);
+    const dCaseta = rRueda * 1.35;
+    const xCasa = -wCaseta * 0.45;
+
+    // Cimiento de piedra anclado al talud del río
+    const cim = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(wCaseta * 1.06, 2.2, dCaseta * 1.06), 2.0), matPiedraOsc);
+    cim.position.set(xCasa, -1.0, 0); cim.receiveShadow = true; g.add(cim);
+
+    // Caseta del molino junto al cauce
+    const cuerpo = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(wCaseta, hCaseta, dCaseta), 2.0), matPiedra);
+    cuerpo.position.set(xCasa, hCaseta * 0.5, 0);
+    cuerpo.castShadow = true; cuerpo.receiveShadow = true;
+    g.add(cuerpo);
+
+    // Puerta y ventanuco de madera en la caseta
+    const puertaC = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(1.05, 2.0, 0.16), 1.0), matMadera);
+    puertaC.position.set(xCasa, 1.02, dCaseta * 0.5 + 0.05);
+    g.add(puertaC);
+
+    // Tejado a dos aguas PBR (teja de barro o pizarra Poly Haven) con hastiales triangulares, cumbrera, aleros y chimenea
+    const tejadoId = p.tejadoPolyHaven || 'clay_roof_tiles_02';
+    const matTecho = crearMaterialPolyHaven(tejadoId, {
+      roughness: 0.85, normalScale: 1.5, fallbackCategoria: 'tejado'
+    });
+    const hTej = rRueda * 0.78;
+    const voladoX = 0.52;
+    const voladoZ = 0.48;
+    const medioW = wCaseta * 0.5 + voladoX;
+    const largoFaldon = Math.hypot(medioW, hTej);
+    const angTej = Math.atan2(hTej, medioW);
+    const largoZ = dCaseta + voladoZ * 2;
+
+    // Dos faldones inclinados con textura PBR en metros reales
+    for (const sgn of [-1, 1]) {
+      const geoF = prepararGeoDetalle(new THREE.BoxGeometry(largoFaldon, 0.24, largoZ), 1.7, 0.96);
+      const fal = new THREE.Mesh(geoF, matTecho);
+      fal.position.set(xCasa + sgn * (medioW * 0.5 - 0.06), hCaseta + hTej * 0.5, 0);
+      fal.rotation.z = -sgn * angTej;
+      fal.castShadow = true; fal.receiveShadow = true;
+      g.add(fal);
+      // Tablón de alero / fascia lateral de madera
+      const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, largoZ + 0.06), matMadera);
+      fascia.position.set(xCasa + sgn * (medioW + 0.02), hCaseta - 0.02, 0);
+      g.add(fascia);
+    }
+
+    // Hastiales triangulares de piedra cerrando los testeros delantero (+Z) y trasero (-Z)
+    const formaTri = new THREE.Shape();
+    formaTri.moveTo(-wCaseta * 0.5, 0);
+    formaTri.lineTo(wCaseta * 0.5, 0);
+    formaTri.lineTo(0, hTej);
+    formaTri.closePath();
+    const geoHastial = prepararGeoDetalle(new THREE.ExtrudeGeometry(formaTri, { depth: dCaseta * 0.99, bevelEnabled: false }), 2.0, 0.92);
+    geoHastial.translate(0, 0, -dCaseta * 0.495);
+    const hastial = new THREE.Mesh(geoHastial, matPiedra);
+    hastial.position.set(xCasa, hCaseta - 0.02, 0);
+    hastial.castShadow = true; hastial.receiveShadow = true;
+    g.add(hastial);
+
+    // Viga cumbrera de roble + correas sobresaliendo en los testeros
+    const cumbrera = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(0.32, 0.34, largoZ + 0.16), 1.2), matMadera);
+    cumbrera.position.set(xCasa, hCaseta + hTej + 0.05, 0);
+    cumbrera.castShadow = true;
+    g.add(cumbrera);
+    for (const sz of [-1, 1]) {
+      for (const sx of [-1, 1]) {
+        const tablaH = new THREE.Mesh(new THREE.BoxGeometry(largoFaldon + 0.12, 0.24, 0.14), matMadera);
+        tablaH.position.set(xCasa + sx * (medioW * 0.5 - 0.06), hCaseta + hTej * 0.5 - 0.04, sz * (largoZ * 0.5 - 0.04));
+        tablaH.rotation.z = -sx * angTej;
+        g.add(tablaH);
+      }
+    }
+
+    // Chimenea rústica de piedra asomando por la vertiente opuesta a la noria
+    const chim = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(0.75, 1.75, 0.75), 1.2), matPiedraOsc);
+    chim.position.set(xCasa - wCaseta * 0.22, hCaseta + hTej * 0.78, -dCaseta * 0.22);
+    chim.castShadow = true;
+    g.add(chim);
+    const remChim = new THREE.Mesh(prepararGeoDetalle(new THREE.BoxGeometry(0.92, 0.18, 0.92), 1.0), matPiedraOsc);
+    remChim.position.set(xCasa - wCaseta * 0.22, hCaseta + hTej * 0.78 + 0.92, -dCaseta * 0.22);
+    g.add(remChim);
+
+    // Bastidor exterior y eje que sujeta la noria sobre el agua (+X)
+    const xRueda = wCaseta * 0.28 + 0.55;
+    const yRueda = rRueda * 0.72;
+    const anchoRueda = clamp(rRueda * 0.42, 0.85, 1.75);
+    const eje = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, anchoRueda + 1.4, 10), matHierro);
+    eje.rotation.z = Math.PI * 0.5;
+    eje.position.set(xRueda - 0.35, yRueda, 0);
+    g.add(eje);
+
+    // Pilote de soporte exterior
+    const pilote = new THREE.Mesh(new THREE.BoxGeometry(0.32, yRueda + 2.2, 0.32), matMadera);
+    pilote.position.set(xRueda + anchoRueda * 0.5 + 0.28, (yRueda - 1.6) * 0.5 + 0.5, 0);
+    pilote.castShadow = true; g.add(pilote);
+
+    // Rueda hidráulica con doble aro, radios y 12 paletas de roble
+    const pivRueda = new THREE.Group();
+    pivRueda.position.set(xRueda, yRueda, 0);
+    for (const sx of [-anchoRueda * 0.46, anchoRueda * 0.46]) {
+      const aro = new THREE.Mesh(new THREE.TorusGeometry(rRueda * 0.86, 0.13, 8, 24), matMadera);
+      aro.rotation.y = Math.PI * 0.5;
+      aro.position.x = sx;
+      aro.castShadow = true;
+      pivRueda.add(aro);
+      const aroInt = new THREE.Mesh(new THREE.TorusGeometry(rRueda * 0.52, 0.08, 6, 18), matHierro);
+      aroInt.rotation.y = Math.PI * 0.5;
+      aroInt.position.x = sx;
+      pivRueda.add(aroInt);
+    }
+    for (let i = 0; i < 6; i++) {
+      const radio = new THREE.Mesh(new THREE.BoxGeometry(anchoRueda * 0.96, rRueda * 1.72, 0.15), matMaderaClara);
+      radio.rotation.x = (i / 6) * Math.PI;
+      radio.castShadow = true;
+      pivRueda.add(radio);
+    }
+    const nPalas = 12;
+    for (let i = 0; i < nPalas; i++) {
+      const a = (i / nPalas) * Math.PI * 2;
+      const pala = new THREE.Mesh(new THREE.BoxGeometry(anchoRueda * 1.05, 0.10, rRueda * 0.36), matMaderaClara);
+      pala.position.set(0, Math.sin(a) * rRueda * 0.90, Math.cos(a) * rRueda * 0.90);
+      pala.rotation.x = -a + 0.28;
+      pala.castShadow = true;
+      pivRueda.add(pala);
+    }
+    g.add(pivRueda);
+
+    // Gotas y espuma cayendo de las palas ascendentes de la noria
+    const nGotas = 48;
+    const posG = new Float32Array(nGotas * 3);
+    const metaG = [];
+    for (let i = 0; i < nGotas; i++) {
+      metaG.push({ fase: rnd(), xOff: (rnd() - 0.5) * anchoRueda, aStart: 0.25 + rnd() * 1.45, vel: 0.75 + rnd() * 0.55 });
+    }
+    const geoG = new THREE.BufferGeometry();
+    geoG.setAttribute('position', new THREE.BufferAttribute(posG, 3));
+    const matG = new THREE.PointsMaterial({
+      color: '#d9f4ff', size: 0.24, map: texturaGotaSalpicadura(),
+      transparent: true, opacity: 0.82, depthWrite: false
+    });
+    const ptsG = new THREE.Points(geoG, matG);
+    g.add(ptsG);
+
+    g.userData.animar = (t) => {
+      pivRueda.rotation.x = t * 0.85 * velocidad;
+      const arr = geoG.attributes.position.array;
+      for (let i = 0; i < nGotas; i++) {
+        const m = metaG[i];
+        const u = (m.fase + t * m.vel * velocidad) % 1;
+        const y0 = yRueda + Math.sin(m.aStart) * rRueda * 0.88;
+        const z0 = Math.cos(m.aStart) * rRueda * 0.88;
+        arr[i * 3] = xRueda + m.xOff;
+        arr[i * 3 + 1] = y0 - u * u * (rRueda * 1.35);
+        arr[i * 3 + 2] = z0 - u * 0.35;
+      }
+      geoG.attributes.position.needsUpdate = true;
+    };
+    g.userData.animar(0);
+  }
+
+  return g;
+}
+
 
 
 

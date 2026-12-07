@@ -589,6 +589,7 @@
     <b>WASD / Flechas / Joystick:</b> Mover Personaje &nbsp;|&nbsp; <b>Shift:</b> Correr &nbsp;|&nbsp; <b>Ratón / Táctil:</b> Rotar, Zoom y Desplazar
   </div>
 
+  <script defer src="js/pbr-relieve.js"></script>
   <script defer src="js/casa-madera.js?v=20261114e"></script>
   <script defer src="js/puestos-datos.js"></script>
   <script type="module" src="js/three-puente.js"></script>
@@ -1102,11 +1103,24 @@
     function claveVuelta(link, porDefecto) {
       return link && typeof link.claveRetorno === 'string' && /^escenarios\.retorno\w+$/.test(link.claveRetorno) ? link.claveRetorno : porDefecto;
     }
+    const enIframe = (() => { try { return window.parent && window.parent !== window; } catch (e) { return false; } })();
     document.getElementById('btn-world-save').addEventListener('click', () => {
       if (!worldLink) return;
+      const cfgOut = readCfgFromUI();
+      if (enIframe) {
+        try {
+          window.parent.postMessage({
+            tipo: 'pueblo-guardado',
+            sessionId: worldLink.sessionId,
+            townId: worldLink.townId,
+            cfg: cfgOut
+          }, location.origin);
+          return;
+        } catch (e) { /* respaldo localStorage */ }
+      }
       try {
         localStorage.setItem(claveVuelta(worldLink, 'rpgMundo.retornoPueblo'), JSON.stringify({
-          sessionId: worldLink.sessionId, townId: worldLink.townId, cfg: readCfgFromUI()
+          sessionId: worldLink.sessionId, townId: worldLink.townId, cfg: cfgOut
         }));
       } catch (e) {
         alert('No se pudo guardar en el navegador: ' + e.message);
@@ -1114,7 +1128,12 @@
       }
       location.href = destinoVuelta(worldLink);
     });
-    document.getElementById('btn-world-cancel').addEventListener('click', () => { location.href = destinoVuelta(worldLink); });
+    document.getElementById('btn-world-cancel').addEventListener('click', () => {
+      if (enIframe) {
+        try { window.parent.postMessage({ tipo: 'pueblo-cancelado' }, location.origin); return; } catch (e) { /* nada */ }
+      }
+      location.href = destinoVuelta(worldLink);
+    });
 
     function rebuildFromUI() {
       try {
@@ -1463,11 +1482,12 @@
 
     function wallAt(p) { return PuebloEdits.pickNearest(world.editables.walls, p.x, p.z, 6); }
 
-    // Lo que hay bajo el punto. Prioridad: casa, farola, árbol, valla, muro, punto de calle dibujada, calle.
-    // Los objetos pequeños van antes que los muros, para no quitar un tramo de muralla por error.
+    // Lo que hay bajo el punto. Prioridad: puestos, mobiliario de plaza, farola, árbol, valla, roca, seto, edificio especial, casa, muro, punto de calle dibujada, calle.
     function itemAt(p) {
-      const h = PuebloEdits.pickHouse(world.editables.houses, p.x, p.z, 4.5);
-      if (h) return { kind: 'casa', id: h.id, x: h.x, z: h.z };
+      const pu = PuebloEdits.pickNearest(world.editables.stalls, p.x, p.z, 2.6);
+      if (pu) return { kind: 'puesto', id: pu.id, x: pu.x, z: pu.z, label: pu.label || 'Puesto de mercado' };
+      const dec = PuebloEdits.pickNearest(world.editables.decor, p.x, p.z, 2.0);
+      if (dec) return { kind: 'decor', id: dec.id, x: dec.x, z: dec.z, label: dec.label || 'Elemento de plaza' };
       const f = PuebloEdits.pickNearest(world.editables.lamps, p.x, p.z, 2.5);
       if (f) return { kind: 'farola', id: f.id, x: f.x, z: f.z };
       const tr = PuebloEdits.pickNearest(world.editables.trees, p.x, p.z, 2.5);
@@ -1478,6 +1498,10 @@
       if (ro) return { kind: 'roca', id: ro.id, x: ro.x, z: ro.z };
       const se = PuebloEdits.pickNearest(world.editables.hedges, p.x, p.z, 2.5);
       if (se) return { kind: 'seto', id: se.id, x: se.x, z: se.z };
+      const esp = PuebloEdits.pickNearest(world.editables.specials, p.x, p.z, 6.2);
+      if (esp) return { kind: 'especial', id: esp.id, x: esp.x, z: esp.z, label: esp.label || 'Edificio especial' };
+      const h = PuebloEdits.pickHouse(world.editables.houses, p.x, p.z, 4.5);
+      if (h) return { kind: 'casa', id: h.id, x: h.x, z: h.z };
       const w = wallAt(p);
       if (w) return { kind: 'muro', id: w.id, x: w.x, z: w.z };
       for (const s of world.editables.streets) {
@@ -1492,6 +1516,9 @@
 
     function describe(item) {
       if (item.kind === 'casa') return PuebloEdits.houseLabel(item.id) + ' (' + item.x.toFixed(0) + ', ' + item.z.toFixed(0) + ')';
+      if (item.kind === 'especial') return item.label || 'Edificio especial';
+      if (item.kind === 'puesto') return item.label || 'Puesto de mercado';
+      if (item.kind === 'decor') return item.label || 'Elemento de plaza';
       if (item.kind === 'farola') return 'Farola';
       if (item.kind === 'arbol') return 'Árbol';
       if (item.kind === 'valla') return 'Tramo de valla';
@@ -1577,6 +1604,9 @@
         if (!item) return;
         let op;
         if (item.kind === 'casa') op = { op: 'quitar-casa', id: item.id };
+        else if (item.kind === 'especial') op = { op: 'quitar-especial', id: item.id };
+        else if (item.kind === 'puesto') op = { op: 'quitar-puesto', id: item.id };
+        else if (item.kind === 'decor') op = { op: 'quitar-decor', id: item.id };
         else if (item.kind === 'farola') op = { op: 'quitar-farola', id: item.id };
         else if (item.kind === 'muro') op = { op: 'quitar-muro', id: item.id };
         else if (item.kind === 'arbol') op = { op: 'quitar-arbol', id: item.id };

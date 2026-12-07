@@ -315,7 +315,10 @@ export class ModoPrueba {
     this.velRueda = 0;
     this._tactilCorrer = false;
     this._puertaCercana = null;
+    this._interactuable = null;
     this._ultimoTxtPuerta = '';
+    this._tBendicion = 0;
+    this._cdPortal = 0;
     this._resetTactil();
 
     if (!this.personaje.parent) this.escena.scene.add(this.personaje);
@@ -359,7 +362,10 @@ export class ModoPrueba {
     this._resetTactil();
     this._arrastre = null;
     this._puertaCercana = null;
+    this._interactuable = null;
     this._ultimoTxtPuerta = '';
+    this._tBendicion = 0;
+    this._cdPortal = 0;
 
     this.personaje.visible = false;
     this.vehiculo.visible = false;
@@ -595,6 +601,9 @@ export class ModoPrueba {
     // Foco de sombras CSM alrededor del actor
     this.escena.setFoco(this.pos.x, this.pos.z, this.tipo === 'vehiculo' ? 110 : 70);
 
+    if (this._tBendicion > 0) this._tBendicion = Math.max(0, this._tBendicion - dt);
+    if (this._cdPortal > 0) this._cdPortal = Math.max(0, this._cdPortal - dt);
+
     // Telemetría compacta
     if (this._tBanner > 0) {
       this._tBanner = Math.max(0, this._tBanner - dt);
@@ -605,42 +614,73 @@ export class ModoPrueba {
 
   _actualizarPuertas() {
     if (!this.escena || !this.escena.objetos) return;
-    let mejor = null;
+    let mejor = null; // { tipo, grp, wrap, txt, dist }
     let mejorDist = Infinity;
+
     for (const wrap of this.escena.objetos.values()) {
       const grp = wrap && wrap.children && wrap.children[0];
-      if (!grp || !grp.userData || !grp.userData.esPuertaMonumental) continue;
-      const est = grp.userData.puertaEstado;
-      if (!est) continue;
+      if (!grp || !grp.userData) continue;
+      const escS = wrap.scale ? wrap.scale.x : 1;
       const dx = this.pos.x - wrap.position.x;
       const dz = this.pos.z - wrap.position.z;
-      const dy = Math.abs((this.pos.y + 1.0) - (wrap.position.y + est.alto * 0.35));
-      const escS = wrap.scale ? wrap.scale.x : 1;
-      const radio = (est.radioInteraccion || 6.5) * escS;
       const distXZ = Math.hypot(dx, dz);
-      const dist = Math.hypot(distXZ, Math.max(0, dy - est.alto * 0.5));
-      const prox = THREE.MathUtils.clamp(1 - (dist - 2.0) / Math.max(3.5, radio * 1.45), 0, 1);
-      if (typeof grp.userData.setProximidad === 'function') grp.userData.setProximidad(prox);
 
-      if (est.modoApertura === 'automatica') {
-        if (dist < radio && !est.abierta) grp.userData.setAbierta(true, false);
-        else if (dist > radio * 1.48 && est.abierta) grp.userData.setAbierta(false, false);
-      } else if (est.modoApertura === 'manual' && dist < radio && dist < mejorDist) {
-        mejor = grp;
-        mejorDist = dist;
+      if (grp.userData.esPuertaMonumental && grp.userData.puertaEstado) {
+        const est = grp.userData.puertaEstado;
+        const dy = Math.abs((this.pos.y + 1.0) - (wrap.position.y + est.alto * 0.35));
+        const radio = (est.radioInteraccion || 6.5) * escS;
+        const dist = Math.hypot(distXZ, Math.max(0, dy - est.alto * 0.5));
+        const prox = THREE.MathUtils.clamp(1 - (dist - 2.0) / Math.max(3.5, radio * 1.45), 0, 1);
+        if (typeof grp.userData.setProximidad === 'function') grp.userData.setProximidad(prox);
+
+        if (est.modoApertura === 'automatica') {
+          if (dist < radio && !est.abierta) grp.userData.setAbierta(true, false);
+          else if (dist > radio * 1.48 && est.abierta) grp.userData.setAbierta(false, false);
+        } else if (est.modoApertura === 'manual' && dist < radio && dist < mejorDist) {
+          const accion = est.abierta ? 'Cerrar' : 'Abrir';
+          mejor = { tipo: 'puerta', grp, wrap, txt: `🚪 [E] ${accion} ${est.nombre || 'Puerta'}` };
+          mejorDist = dist;
+        }
+      } else if (grp.userData.esPortalMagico && grp.userData.portalEstado) {
+        const est = grp.userData.portalEstado;
+        const dy = Math.abs(this.pos.y - wrap.position.y);
+        const radio = (est.radioInteraccion || 4.0) * escS;
+        const dist = Math.hypot(distXZ, Math.max(0, dy - 2.0));
+        if (dist < radio && dist < mejorDist) {
+          mejor = { tipo: 'portal', grp, wrap, txt: `🌀 [E] Teletransportar (${est.canal || 'santuario'})` };
+          mejorDist = dist;
+        }
+      } else if (grp.userData.esCofreTesoro && grp.userData.cofreEstado) {
+        const est = grp.userData.cofreEstado;
+        const dy = Math.abs(this.pos.y - wrap.position.y);
+        const radio = (est.radioInteraccion || 3.1) * escS;
+        const dist = Math.hypot(distXZ, Math.max(0, dy - 1.2));
+        if (dist < radio && dist < mejorDist) {
+          const accion = est.abierto ? 'Cerrar' : 'Abrir';
+          mejor = { tipo: 'cofre', grp, wrap, txt: `🧰 [E] ${accion} ${est.nombre || 'Cofre'}` };
+          mejorDist = dist;
+        }
+      } else if (grp.userData.esMonolito && grp.userData.monolitoEstado) {
+        const est = grp.userData.monolitoEstado;
+        const dy = Math.abs(this.pos.y - wrap.position.y);
+        const radio = (est.radioInteraccion || 4.2) * escS;
+        const dist = Math.hypot(distXZ, Math.max(0, dy - 2.0));
+        if (dist < radio && dist < mejorDist) {
+          const verbo = est.estilo === 'fuente_antigua' ? 'Beber de' : 'Activar bendición ·';
+          mejor = { tipo: 'monolito', grp, wrap, txt: `✨ [E] ${verbo} ${est.nombre || 'Monolito'}` };
+          mejorDist = dist;
+        }
       }
     }
 
-    this._puertaCercana = mejor;
+    this._interactuable = mejor;
+    this._puertaCercana = (mejor && mejor.tipo === 'puerta') ? mejor.grp : null;
     const btn = this._refs && this._refs.btnPuerta;
     if (!btn) return;
-    if (mejor && mejor.userData && mejor.userData.puertaEstado) {
-      const est = mejor.userData.puertaEstado;
-      const accion = est.abierta ? 'Cerrar' : 'Abrir';
-      const txt = `🚪 [E] ${accion} ${est.nombre || 'Puerta'}`;
-      if (this._ultimoTxtPuerta !== txt) {
-        btn.textContent = txt;
-        this._ultimoTxtPuerta = txt;
+    if (mejor) {
+      if (this._ultimoTxtPuerta !== mejor.txt) {
+        btn.textContent = mejor.txt;
+        this._ultimoTxtPuerta = mejor.txt;
       }
       if (btn.hidden) btn.hidden = false;
     } else if (!btn.hidden) {
@@ -650,13 +690,66 @@ export class ModoPrueba {
   }
 
   _interactuarPuerta() {
-    const grp = this._puertaCercana;
-    if (!grp || !grp.userData || typeof grp.userData.alternar !== 'function') return;
-    const est = grp.userData.puertaEstado;
-    if (!est || est.modoApertura === 'cerrada') return;
-    grp.userData.alternar();
-    this._ultimoTrigger = `🚪 ${est.abierta ? 'Abriendo' : 'Cerrando'} ${est.nombre || 'Puerta monumental'}`;
-    this._tBanner = 2.0;
+    const it = this._interactuable;
+    if (!it || !it.grp || !it.grp.userData) return;
+
+    if (it.tipo === 'puerta') {
+      const est = it.grp.userData.puertaEstado;
+      if (!est || est.modoApertura === 'cerrada' || typeof it.grp.userData.alternar !== 'function') return;
+      it.grp.userData.alternar();
+      this._ultimoTrigger = `🚪 ${est.abierta ? 'Abriendo' : 'Cerrando'} ${est.nombre || 'Puerta monumental'}`;
+      this._tBanner = 2.2;
+    } else if (it.tipo === 'cofre') {
+      const est = it.grp.userData.cofreEstado;
+      if (typeof it.grp.userData.alternar !== 'function') return;
+      const abierto = it.grp.userData.alternar();
+      const etqBotin = est && est.botin === 'gemas' ? 'gemas arcanas' : (est && est.botin === 'reliquia' ? 'reliquia dorada' : 'oro y rubíes');
+      this._ultimoTrigger = abierto
+        ? `🧰 ¡${(est && est.nombre) || 'Cofre'} abierto! Hallaste ${etqBotin}`
+        : `🧰 ${(est && est.nombre) || 'Cofre'} cerrado`;
+      this._tBanner = 2.8;
+    } else if (it.tipo === 'monolito') {
+      const est = it.grp.userData.monolitoEstado;
+      if (typeof it.grp.userData.activarBendicion === 'function') it.grp.userData.activarBendicion();
+      this._tBendicion = 15.0;
+      this._ultimoTrigger = `✨ Bendición de ${(est && est.nombre) || 'Monolito'} (+35% velocidad y salto · 15 s)`;
+      this._tBanner = 3.2;
+    } else if (it.tipo === 'portal') {
+      if (this._cdPortal > 0) return;
+      const est = it.grp.userData.portalEstado;
+      const canal = (est && est.canal) || 'santuario';
+      let destino = null;
+      let fallback = null;
+      for (const wrap of this.escena.objetos.values()) {
+        const gDest = wrap && wrap.children && wrap.children[0];
+        if (!gDest || !gDest.userData || !gDest.userData.esPortalMagico || gDest === it.grp) continue;
+        const eDest = gDest.userData.portalEstado;
+        if (eDest && eDest.canal === canal) { destino = { wrap, grp: gDest, est: eDest }; break; }
+        if (!fallback) fallback = { wrap, grp: gDest, est: eDest };
+      }
+      const dest = destino || fallback;
+      if (!dest) {
+        this._ultimoTrigger = `🌀 Portal "${canal}" sin pareja: coloca otro portal con el mismo canal`;
+        this._tBanner = 3.0;
+      } else {
+        const rot = dest.wrap.rotation ? dest.wrap.rotation.y : 0;
+        const distSalida = 3.0;
+        const tx = dest.wrap.position.x + Math.sin(rot) * distSalida;
+        const tz = dest.wrap.position.z + Math.cos(rot) * distSalida;
+        const sdk = this.escena.sdk;
+        const ty = sdk && sdk.sueloEn ? sdk.sueloEn(tx, tz, dest.wrap.position.y + 4).y : dest.wrap.position.y;
+        this.pos.set(tx, ty + 0.15, tz);
+        this.vel.set(0, 0, 0);
+        this.yaw = rot;
+        this.camYaw = rot;
+        this._cdPortal = 0.9;
+        if (typeof it.grp.userData.activarPulso === 'function') it.grp.userData.activarPulso();
+        if (typeof dest.grp.userData.activarPulso === 'function') dest.grp.userData.activarPulso();
+        this._ultimoTrigger = `🌀 Teletransportado a ${(dest.est && dest.est.nombre) || 'Portal destino'} (${canal})`;
+        this._tBanner = 2.8;
+      }
+    }
+
     this._refrescarBannerHUD();
     this._ultimoTxtPuerta = '';
     this._actualizarPuertas();
@@ -679,7 +772,8 @@ export class ModoPrueba {
 
     const sup = this.superficieActual;
     const modAgua = (sup && sup.enAgua) ? Math.max(0.45, 1 - sup.profundidadAgua * 0.35) : 1;
-    const velMax = (correr ? 10.5 : 5.6) * modAgua * mag;
+    const modBendVel = this._tBendicion > 0 ? 1.35 : 1.0;
+    const velMax = (correr ? 10.5 : 5.6) * modAgua * modBendVel * mag;
     const grip = sup ? sup.grip : 0.85;
     const acel = (this.enSuelo ? 18 * grip : 6);
 
@@ -691,7 +785,7 @@ export class ModoPrueba {
     if (this.enSuelo) this.coyote = 0.14; else this.coyote = Math.max(0, this.coyote - dt);
     if (this.saltoBuf > 0) this.saltoBuf = Math.max(0, this.saltoBuf - dt);
     if (this.saltoBuf > 0 && this.coyote > 0) {
-      this.vel.y = 8.4;
+      this.vel.y = 8.4 * (this._tBendicion > 0 ? 1.18 : 1.0);
       this.enSuelo = false;
       this.coyote = 0;
       this.saltoBuf = 0;

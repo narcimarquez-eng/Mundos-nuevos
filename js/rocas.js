@@ -28,11 +28,12 @@ function ruido3(semilla) {
 
 const GEOS = {};
 // Geometría de una roca de radio ~1, apoyada en y = 0 (con un poco enterrado). variante: 0, 1, 2…
-export function geoRocaForma(forma, variante) {
-  if (!FORMAS.includes(forma)) forma = FORMAS[variante % FORMAS.length];
-  const clave = forma + variante;
+export function geoRocaForma(forma, variante = 0) {
+  const vIdx = Math.abs(Math.floor(Number(variante) || 0));
+  if (!FORMAS.includes(forma)) forma = FORMAS[vIdx % FORMAS.length];
+  const clave = forma + vIdx;
   if (GEOS[clave]) return GEOS[clave];
-  const sem = variante * 7.31 + FORMAS.indexOf(forma) * 3.17 + 1;
+  const sem = vIdx * 7.31 + FORMAS.indexOf(forma) * 3.17 + 1;
   const N = ruido3(sem);
   let azarS = Math.floor(sem * 1000) + 7;
   const azar = () => { azarS = (azarS * 16807) % 2147483647; return azarS / 2147483647; };

@@ -9,8 +9,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Vegetacion } from './vegetacion.js';
+import { VARIANTES_EZ, PRESETS_EZ_TREE } from './arboles-ez.js';
 import { Pradera } from './pradera.js';
 import { cargarGeneradorPueblos, construirPueblo, reservasDePueblo } from './pueblos3d.js';
+import { crearCasaPueblo3D } from './casas-pueblo-3d.js';
 import { geoRocaForma, materialRoca, piedrasDe, tinteRoca, formaAzar, setPBRRocas } from './rocas.js';
 import { materialAgua, materialLava, ponerHondura, EntornoAgua } from './agua.js';
 import { CieloFoto } from './cielo-foto.js';
@@ -34,7 +36,8 @@ import { SistemaClima, AudioEntorno } from './clima-audio.js';
 import {
   crearCascadaReal, crearCuevaReal, crearArcoRocaReal, crearAntorchaReal, crearPuertaMonumentalReal,
   crearPuenteColganteReal, crearHogueraReal, crearCristalMagicoReal,
-  crearFumarolaLavaReal, crearRuinaReal, crearFaunaReal
+  crearFumarolaLavaReal, crearRuinaReal, crearFaunaReal,
+  crearPortalMagicoReal, crearCofreTesoroReal, crearMonolitoReal, crearMolinoReal
 } from './accidentes-geo.js';
 export {
   PILARES_DEFECTO, PILARES_META, PERFILES_RENDIMIENTO, BIOMAS_PBR,
@@ -110,6 +113,39 @@ function geoArbol(especie) {
       partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.3, 0.3, 1.8, 7), -1.0, 4.2, 0), '#4f8a43', 0.12));
       partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 7).rotateZ(Math.PI / 2), -0.5, 3.4, 0), '#4f8a43', 0.12));
       break;
+    case 'cerezo_sencillo':
+      partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.28, 0.48, 4.2, 7), 0, 2.1, 0), '#4a2c24', 0.1));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(3.1, 1), 0, 6.4, 0), '#f7b2cb', 0.14, 11));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.2, 1), 1.9, 5.6, 0.9), '#ffd4e4', 0.14, 12));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.1, 1), -1.8, 5.8, -0.7), '#f29cbb', 0.14, 13));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(1.7, 1), 0.3, 7.8, -1.2), '#ffe3ee', 0.12, 14));
+      break;
+    case 'almendro_sencillo':
+      partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.32, 0.52, 3.6, 7), 0, 1.8, 0), '#5b4f45', 0.12));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.8, 1), 0, 5.9, 0), '#fff5f7', 0.10, 15));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.0, 1), 1.7, 5.2, 0.8), '#fbe2ea', 0.10, 16));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(1.9, 1), -1.6, 5.4, -0.8), '#fff9fb', 0.10, 17));
+      break;
+    case 'sauce_sencillo':
+      partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.36, 0.62, 4.4, 7), 0, 2.2, 0), '#584b3c', 0.12));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(3.4, 1).scale(1.12, 0.92, 1.12), 0, 6.2, 0), '#6fa148', 0.18, 18));
+      partes.push(pintarGeo(mover(new THREE.CylinderGeometry(3.1, 3.6, 3.8, 9, 1, true), 0, 4.2, 0), '#7eb252', 0.16, 19));
+      break;
+    case 'arce_sencillo':
+      partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.30, 0.48, 4.0, 7), 0, 2.0, 0), '#564336', 0.10));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(3.0, 1), 0, 6.4, 0), '#cf4a24', 0.18, 20));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.1, 1), 1.8, 5.7, 0.8), '#e66c2c', 0.16, 21));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.0, 1), -1.7, 5.9, -0.7), '#b6341c', 0.16, 22));
+      break;
+    case 'olivo_sencillo':
+      partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.42, 0.72, 3.2, 7), 0, 1.6, 0), '#6d6559', 0.15));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.9, 1).scale(1.15, 0.76, 1.12), 0, 5.2, 0), '#899b7c', 0.14, 23));
+      partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(2.1, 1).scale(1.1, 0.75, 1.1), 1.8, 4.7, 0.7), '#98aa8b', 0.14, 24));
+      break;
+    case 'cipres_sencillo':
+      partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.24, 0.38, 2.6, 6), 0, 1.3, 0), '#5c4635', 0.10));
+      partes.push(pintarGeo(mover(new THREE.ConeGeometry(1.35, 8.6, 8), 0, 5.7, 0), '#284a2a', 0.16, 25));
+      break;
     default: // roble
       partes.push(pintarGeo(mover(new THREE.CylinderGeometry(0.35, 0.55, 4.5, 6), 0, 2.25, 0), T, 0.1));
       partes.push(pintarGeo(mover(new THREE.IcosahedronGeometry(3.0, 1), 0, 6.6, 0), '#4c7d32', 0.22, 6));
@@ -118,8 +154,9 @@ function geoArbol(especie) {
   }
   return (GEO_ARBOL[especie] = unir(partes));
 }
-// Especie que se dibuja: las de modelo .glb pasan a su versión sencilla si los árboles realistas están desactivados
-function especieReal(sp, ctx) { const g = E.ARBOLES_GLB[sp]; return g && !ctx.realistas ? g.sencillo : sp; }
+// Especie que se dibuja: las de modelo .glb o EZ-Tree pasan a su versión sencilla si los árboles realistas están desactivados
+function arbolModelo(sp) { return E.ARBOLES_GLB[sp] || (E.ARBOLES_EZ && E.ARBOLES_EZ[sp]) || null; }
+function especieReal(sp, ctx) { const g = arbolModelo(sp); return g && !ctx.realistas ? g.sencillo : sp; }
 function mezcla(ctx) { return (E.MEZCLA_BIOMA[ctx.esc.terreno.bioma] || E.MEZCLA_BIOMA.templado).map(sp => especieReal(sp, ctx)); }
 // Árbol con modelo: lo dibuja la vegetación por instancias; el elemento solo lleva un cilindro invisible para poder tocarlo
 function arbolesGlb(el, ctx, lista) {
@@ -342,10 +379,49 @@ registrarDibujo('muro', (el, ctx) => {
   if (ctx.geometria) g.add(crearSombraContactoAO(p.largo, p.grosor));
   return g;
 });
+// Tinte botánico orgánico interpolado dentro de la paleta natural de la especie (EZ-Tree o GLB)
+const _tmpColA = new THREE.Color(), _tmpColB = new THREE.Color(), _tmpColW = new THREE.Color(1, 1, 1);
+function colorBotanicoArbol(sp, t, variacion) {
+  const preset = PRESETS_EZ_TREE[sp];
+  if (!preset || !preset.tinteRango || variacion <= 0.01) return null;
+  const pal = preset.tinteRango;
+  const u = Math.max(0, Math.min(0.999, t)) * (pal.length - 1);
+  const idx = Math.floor(u), frac = u - idx;
+  _tmpColA.set(pal[idx]);
+  _tmpColB.set(pal[Math.min(pal.length - 1, idx + 1)]);
+  _tmpColA.lerp(_tmpColB, frac);
+  if (variacion < 0.99) _tmpColA.lerp(_tmpColW, 1 - variacion);
+  return _tmpColA.getHex();
+}
+
 registrarDibujo('arbol', (el, ctx) => {
-  const sp = especieReal(el.props.especie, ctx), glb = E.ARBOLES_GLB[sp];
-  if (!glb) { const m = malla(geoArbol(sp), MAT_VC); m.scale.setScalar((el.props.alto || 9) / 10); return m; }
-  const datos = () => [{ e: sp, x: el.x, y: E.alturaEn(ctx.esc, el.x, el.z) + (el.y || 0) - 0.15, z: el.z, alto: (el.props.alto || glb.alto) * (el.escala || 1), rot: (el.rotY || 0) * DEG, tinte: 1 }];
+  const sp = especieReal(el.props.especie, ctx), glb = arbolModelo(sp);
+  const sem = (el.props.semilla && el.props.semilla > 0) ? Math.floor(el.props.semilla) : ((E.hashTexto(el.id) % 99991) + 1);
+  const rng = E.crearAzar(sem);
+  const vAmt = el.props.variacion == null ? 0.7 : Math.max(0, Math.min(1, el.props.variacion));
+  const rVar = rng.next(), rEsc = rng.next(), rTiltX = rng.next(), rTiltZ = rng.next(), rTinte = rng.next(), rCol = rng.next();
+  const escXZ = 1 + (rEsc - 0.5) * 0.28 * vAmt;
+  const tiltX = (rTiltX - 0.5) * 0.14 * vAmt;
+  const tiltZ = (rTiltZ - 0.5) * 0.14 * vAmt;
+
+  if (!glb) {
+    const m = malla(geoArbol(sp), MAT_VC);
+    const s = (el.props.alto || 9) / 10;
+    m.scale.set(s * escXZ, s, s * escXZ);
+    m.rotation.set(tiltX, 0, tiltZ);
+    return m;
+  }
+  const espId = (glb.ezTree && vAmt > 0.05) ? `${sp}#${Math.floor(rVar * VARIANTES_EZ) % VARIANTES_EZ}` : sp;
+  const tinte = 1 + (rTinte - 0.5) * 0.20 * vAmt;
+  const color = colorBotanicoArbol(sp, rCol, vAmt);
+  const datos = () => [{
+    e: espId,
+    x: el.x, y: E.alturaEn(ctx.esc, el.x, el.z) + (el.y || 0) - 0.15, z: el.z,
+    alto: (el.props.alto || glb.alto) * (el.escala || 1),
+    escXZ, tiltX, tiltZ,
+    rot: (el.rotY || 0) * DEG,
+    tinte, color
+  }];
   const g = arbolesGlb(el, ctx, datos());
   const alto = (el.props.alto || glb.alto);
   const toque = new THREE.Mesh(new THREE.CylinderGeometry(alto * 0.22, alto * 0.22, alto, 8).translate(0, alto / 2, 0), new THREE.MeshBasicMaterial({ visible: false }));
@@ -385,6 +461,7 @@ function dispersar(el, ctx, cantidad, crearInstancias) {
 registrarDibujo('bosque', (el, ctx) => {
   const p = el.props, area = Math.PI * p.radio * p.radio;
   const n = Math.min(4000, Math.round(area / 1000 * p.densidad));
+  const vAmt = p.variacion == null ? 0.75 : Math.max(0, Math.min(1, p.variacion));
   return dispersar(el, ctx, n, (pts, rng) => {
     const g = new THREE.Group();
     const especies = p.especie === 'mixto' ? mezcla(ctx) : [especieReal(p.especie, ctx)];
@@ -395,18 +472,38 @@ registrarDibujo('bosque', (el, ctx) => {
       const sp = especies[Math.floor(q.v * 997) % especies.length];
       (porEspecie[sp] = porEspecie[sp] || []).push(q);
     }
-    const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), ejeY = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), eu = new THREE.Euler(0, 0, 0, 'YXZ'), col = new THREE.Color();
     const conModelo = [];
     for (const [sp, lista] of Object.entries(porEspecie)) {
-      const glb = E.ARBOLES_GLB[sp];
+      const glb = arbolModelo(sp);
       if (glb) {
-        for (const q of lista) conModelo.push({ e: sp, x: q.x, y: q.y - 0.15, z: q.z, alto: glb.alto * (p.tamano || 1) * (0.78 + q.s * 0.44), rot: q.rot, tinte: 0.85 + q.v * 0.3 });
+        for (const q of lista) {
+          const rV = rng.next(), rXZ = rng.next(), rTX = rng.next(), rTZ = rng.next(), rC = rng.next();
+          const espId = (glb.ezTree && vAmt > 0.05) ? `${sp}#${Math.floor(rV * VARIANTES_EZ) % VARIANTES_EZ}` : sp;
+          const altoSpread = 0.24 + 0.28 * vAmt; // ±12% .. ±26% altura
+          const alto = glb.alto * (p.tamano || 1) * (1 - altoSpread * 0.5 + q.s * altoSpread);
+          conModelo.push({
+            e: espId,
+            x: q.x, y: q.y - 0.15, z: q.z,
+            alto,
+            escXZ: 1 + (rXZ - 0.5) * 0.30 * vAmt,
+            tiltX: (rTX - 0.5) * 0.14 * vAmt,
+            tiltZ: (rTZ - 0.5) * 0.14 * vAmt,
+            rot: q.rot,
+            tinte: 1 + (q.v - 0.5) * (0.14 + 0.18 * vAmt),
+            color: colorBotanicoArbol(sp, rC, vAmt)
+          });
+        }
         continue;
       }
       const im = new THREE.InstancedMesh(geoArbol(sp), MAT_VC, lista.length);
       lista.forEach((q, k) => {
         const alto = p.altoMin + (p.altoMax - p.altoMin) * q.s;
-        p3.set(q.x - el.x, q.y - ctx.baseY - 0.2, q.z - el.z); q4.setFromAxisAngle(ejeY, q.rot); s3.setScalar(alto / 10);
+        const escXZ = 1 + (rng.next() - 0.5) * 0.28 * vAmt;
+        const tX = (rng.next() - 0.5) * 0.13 * vAmt, tZ = (rng.next() - 0.5) * 0.13 * vAmt;
+        p3.set(q.x - el.x, q.y - ctx.baseY - 0.2, q.z - el.z);
+        eu.set(tX, q.rot, tZ); q4.setFromEuler(eu);
+        s3.set((alto / 10) * escXZ, alto / 10, (alto / 10) * escXZ);
         im.setMatrixAt(k, m4.compose(p3, q4, s3));
         col.setScalar(0.82 + q.v * 0.3); im.setColorAt(k, col);
       });
@@ -689,6 +786,7 @@ function azotea(g, p, h, piedraClara, madera) {
       const pl = malla(new THREE.SphereGeometry(0.24, 8, 6), verde); pl.position.copy(m.position).setY(H + 0.38); g.add(pl); }
   });
 }
+registrarDibujo('casa_pueblo', (el, ctx) => crearCasaPueblo3D(el, ctx));
 registrarDibujo('casa', (el) => {
   const p = el.props, g = new THREE.Group(), A = p.ancho, F = p.fondo, H = p.alto, h = E.hashTexto(el.id);
   const Hm = p.tejado === 'dos_aguas' ? H : H - 0.06; // (con azotea, los muros acaban bajo la losa: sin caras a la misma altura que parpadeen)
@@ -764,6 +862,10 @@ registrarDibujo('cristal_magico', crearCristalMagicoReal);
 registrarDibujo('fumarola_lava', crearFumarolaLavaReal);
 registrarDibujo('ruina', crearRuinaReal);
 registrarDibujo('fauna', crearFaunaReal);
+registrarDibujo('portal_magico', crearPortalMagicoReal);
+registrarDibujo('cofre_tesoro', crearCofreTesoroReal);
+registrarDibujo('monolito', crearMonolitoReal);
+registrarDibujo('molino', crearMolinoReal);
 // ----- Elementos del juego de plataformas, con la estética del decorado -----
 // Trampolín: seta grande (sombrero de color tierra con motas claras) o tronco elástico (corteza y testa)
 registrarDibujo('trampolin', (el) => {
@@ -1469,7 +1571,7 @@ export class Escena3D {
     this.loader = new GLTFLoader();
     const draco = new DRACOLoader(); draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/libs/draco/gltf/');
     this.loader.setDRACOLoader(draco); this.loader.setMeshoptDecoder(MeshoptDecoder);
-    this.vegetacion = new Vegetacion({ renderer: this.renderer, loader: this.loader, calidad: this.o.calidad, especies: E.ARBOLES_GLB });
+    this.vegetacion = new Vegetacion({ renderer: this.renderer, loader: this.loader, calidad: this.o.calidad, especies: Object.assign({}, E.ARBOLES_GLB, E.ARBOLES_EZ || {}) });
     this.raiz.add(this.vegetacion.grupo);
     this.tiempoAgua = { value: 0 };
     this.matsAgua = [];
@@ -1526,7 +1628,7 @@ export class Escena3D {
     this.sol.castShadow = this.o.calidad !== 'baja';
     const sm = this.o.calidad === 'alta' ? 4096 : 2048;
     this.sol.shadow.mapSize.set(sm, sm);
-    this.sol.shadow.bias = -0.0003; this.sol.shadow.normalBias = 0.45; this.sol.shadow.radius = 2.5;
+    this.sol.shadow.bias = -0.00025; this.sol.shadow.normalBias = 0.18; this.sol.shadow.radius = 2.2;
     this.scene.add(this.sol, this.sol.target);
     this._intensidadSol = 2.4;
     // Mejora 1: Sombras en cascada (CSM de 3 rangos con texel snapping)
@@ -2998,6 +3100,7 @@ export class Escena3D {
     this.gElementos.add(g);
     this.objetos.set(el.id, g);
     this._lucesDinamicasSucias = true;
+    if (el.tipo === 'pueblo') this._tPueblos = 0.5;
     // Contorno de las áreas
     const def = E.TIPOS[el.tipo];
     if (def && def.forma === 'area' && (this.o.editor || this.o.mostrarAreas)) {
@@ -3051,9 +3154,11 @@ export class Escena3D {
         const rs = reservasDePueblo(this.esc, el, E.dentroTerrenoPueblo);
         const p = construirPueblo(window.VillageLib, el, g, (x, z) => E.alturaEn(this.esc, x, z), THREE, rs.pols);
         p.firmaReservas = rs.firma;
+        p._ver = (this._verPueblos = (this._verPueblos || 0) + 1);
         // Asegura uv2 en mallas del pueblo para soportar aoMap y PBR
         p.grupo.traverse(o => { if (o.isMesh && o.geometry) asegurarUV2(o.geometry); });
         this.pueblosVivos.set(el.id, p);
+        if (this.sdk) this.sdk.sincronizarPueblosVivos();
         g.traverse(o => { if (o.userData.maqueta) o.visible = false; });
       } catch (e) { console.warn('Pueblo', el.nombre, e); this.pueblosVivos.set(el.id, { destroy() {} }); }
       construido = true;
@@ -3064,6 +3169,8 @@ export class Escena3D {
     const p = this.pueblosVivos && this.pueblosVivos.get(id);
     if (!p) return;
     p.destroy(); this.pueblosVivos.delete(id);
+    this._verPueblos = (this._verPueblos || 0) + 1;
+    if (this.sdk) this.sdk.sincronizarPueblosVivos();
     const g = this.objetos.get(id);
     if (g) g.traverse(o => { if (o.userData.maqueta) o.visible = true; });
   }
@@ -3202,6 +3309,14 @@ export class Escena3D {
     const tj = this.tiempoJuego();
     this.gElementos.traverse(o => { if (o.userData.girar) o.rotation.y += dt * 2; if (o.userData.animar) o.userData.animar(tj, dt); });
     this.gCaminos.traverse(o => { if (o.userData.animar) o.userData.animar(tj, dt); });
+    if (this.pueblosVivos && this.pueblosVivos.size) {
+      for (const vivo of this.pueblosVivos.values()) {
+        if (vivo && vivo.pueblo) {
+          if (vivo.pueblo.update) vivo.pueblo.update(tj);
+          if (camara && vivo.pueblo.updateTreeLod) vivo.pueblo.updateTreeLod(camara);
+        }
+      }
+    }
   }
   // Reloj de lo que se anima con el tiempo (plataformas móviles, géiseres): opción tiempo() de la escena (el juego da el
   // suyo, en segundos desde el inicio de la partida) o, si no, los segundos desde que se abrió la escena

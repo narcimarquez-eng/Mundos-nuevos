@@ -913,6 +913,8 @@ export const POLYHAVEN_CURADOS = [
   { id: 'snow_02', nombre: 'Nieve compacta / hielo', cat: 'suelo', tags: ['snow', 'ice', 'ground'] },
   { id: 'wood_planks', nombre: 'Tablones de madera rústica', cat: 'madera', tags: ['wood', 'planks', 'floor'] },
   { id: 'dark_wood', nombre: 'Madera oscura envejecida', cat: 'madera', tags: ['wood', 'dark', 'timber'] },
+  { id: 'roof_slates_02', nombre: 'Tejado de pizarra medieval', cat: 'ladrillo', tags: ['roof', 'slate', 'tiles', 'medieval'] },
+  { id: 'clay_roof_tiles_02', nombre: 'Tejas de barro medieval', cat: 'ladrillo', tags: ['roof', 'clay', 'tiles', 'terracotta'] },
   { id: 'concrete_wall_008', nombre: 'Hormigón / búnker antiguo', cat: 'otros', tags: ['concrete', 'wall', 'industrial'] },
   { id: 'metal_plate', nombre: 'Plancha metálica industrial', cat: 'otros', tags: ['metal', 'plate', 'industrial'] }
 ];

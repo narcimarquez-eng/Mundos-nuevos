@@ -167,10 +167,11 @@
   const GRUPOS = [
     { id: 'basicos', nombre: 'Formas básicas' },
     { id: 'naturaleza', nombre: 'Naturaleza' },
+    { id: 'casas', nombre: 'Casas y Pueblos' },
     { id: 'juego', nombre: 'Marcas de juego' },
     { id: 'modelos', nombre: 'Modelos GLB' },
     { id: 'puentes', nombre: 'Puentes' },
-    { id: 'rpg', nombre: 'RPG (pueblos, zonas, mazmorras)' }
+    { id: 'rpg', nombre: 'RPG (zonas, mazmorras, enemigos)' }
   ];
   function registrarTipo(def) {
     if (!def || !def.id) throw new Error('Tipo sin id');
@@ -206,6 +207,16 @@
     pino_pinonero: { nombre: 'Pino piñonero', archivo: 'glb/arboles/pino_pinonero.glb', alto: 13.7, sencillo: 'pino' },
     palmera_datilera: { nombre: 'Palmera datilera', archivo: 'glb/arboles/palmera_datilera.glb', alto: 13.6, sencillo: 'palmera' }
   };
+  const ARBOLES_EZ = {
+    cerezo: { nombre: 'Cerezo en flor (Sakura)', ezTree: 'cerezo', alto: 11.5, sencillo: 'cerezo_sencillo' },
+    almendro: { nombre: 'Almendro en flor', ezTree: 'almendro', alto: 9.6, sencillo: 'almendro_sencillo' },
+    roble_real: { nombre: 'Roble monumental', ezTree: 'roble_real', alto: 16.5, sencillo: 'roble' },
+    abedul_real: { nombre: 'Abedul blanco', ezTree: 'abedul_real', alto: 15.2, sencillo: 'abedul' },
+    sauce_lloron: { nombre: 'Sauce llorón', ezTree: 'sauce_lloron', alto: 13.8, sencillo: 'sauce_sencillo' },
+    arce_rojo: { nombre: 'Arce rojo (Otoño)', ezTree: 'arce_rojo', alto: 11.4, sencillo: 'arce_sencillo' },
+    olivo: { nombre: 'Olivo centenario', ezTree: 'olivo', alto: 7.8, sencillo: 'olivo_sencillo' },
+    cipres: { nombre: 'Ciprés mediterráneo', ezTree: 'cipres', alto: 15.8, sencillo: 'cipres_sencillo' }
+  };
   function registrarArbolGlb(id, def) { ARBOLES_GLB[id] = def; ESPECIES.splice(ESPECIES.length - 1, 0, [id, def.nombre + ' (modelo)']); }
   // Mezcla de especies de «mixto» según el bioma: realistas y, si están desactivadas, sencillas
   const MEZCLA_BIOMA = {
@@ -213,23 +224,31 @@
     nevado: ['pinsapo', 'abeto'], volcanico: ['seco', 'pino_pinonero'], otono: ['liquidambar', 'abedul', 'seco']
   };
   const ESPECIES = Object.entries(ARBOLES_GLB).map(([k, v]) => [k, v.nombre + ' (modelo)'])
+    .concat(Object.entries(ARBOLES_EZ).map(([k, v]) => [k, v.nombre + ' (EZ-Tree PBR)']))
     .concat([['roble', 'Roble sencillo'], ['pino', 'Pino sencillo'], ['abeto', 'Abeto sencillo'], ['palmera', 'Palmera sencilla'], ['abedul', 'Abedul sencillo'], ['seco', 'Árbol seco'], ['cactus', 'Cactus'], ['mixto', 'Mezcla según el bioma']]);
-  registrarTipo({ id: 'arbol', nombre: 'Árbol', icono: '🌳', grupo: 'naturaleza', props: { especie: 'liquidambar', alto: 0 },
-    campos: [{ k: 'especie', n: 'Especie', t: 'sel', op: ESPECIES.filter(e => e[0] !== 'mixto') }, NUM('alto', 'Altura (m, 0 = la del modelo)', 0, 60)] });
+  registrarTipo({ id: 'arbol', nombre: 'Árbol', icono: '🌳', grupo: 'naturaleza', props: { especie: 'liquidambar', alto: 0, semilla: 0, variacion: 0.7 },
+    campos: [
+      { k: 'especie', n: 'Especie', t: 'sel', op: ESPECIES.filter(e => e[0] !== 'mixto') },
+      NUM('alto', 'Altura (m, 0 = la del modelo)', 0, 60),
+      NUM('semilla', 'Semilla de forma (0 = automática)', 0, 99999, 1),
+      NUM('variacion', 'Aleatoriedad (ramas, inclinación y color)', 0, 1, 0.05)
+    ] });
   // Rocas: forma (js/rocas.js la hace por código) y foto de piedra (assets/rocas/). El color tiñe la foto (el gris la deja igual).
   const FORMAS_ROCA = [['variada', 'Variadas'], ['canto', 'Canto rodado'], ['losa', 'Losa'], ['bloque', 'Bloque fracturado'], ['aguja', 'Aguja'], ['partida', 'Roca partida']];
   const PIEDRAS = [['mezcla', 'Mezcla'], ['granito', 'Granito con líquenes'], ['gris', 'Caliza gris'], ['musgo', 'Con musgo'], ['estratos', 'En estratos'], ['ocre', 'Arenisca ocre'], ['oscura', 'Pizarra oscura']];
   registrarTipo({ id: 'roca', nombre: 'Roca', icono: '🪨', grupo: 'naturaleza', props: { tam: 3, color: '#7d7a74', forma: 'variada', piedra: 'mezcla' },
     campos: [NUM('tam', 'Tamaño', 0.2, 100), { k: 'forma', n: 'Forma', t: 'sel', op: FORMAS_ROCA }, { k: 'piedra', n: 'Piedra', t: 'sel', op: PIEDRAS }, COLOR('color', 'Tinte')] });
   registrarTipo({ id: 'bosque', nombre: 'Bosque (área)', icono: '🌲', grupo: 'naturaleza', forma: 'area', radioDefecto: 40,
-    props: { radio: 40, especie: 'mixto', densidad: 6, tamano: 1, altoMin: 6, altoMax: 13, rocas: 0.15, holgura: 0, sotobosque: 'natural', densidadSoto: 0.6, semilla: 1 },
+    props: { radio: 40, especie: 'mixto', densidad: 6, tamano: 1, altoMin: 6, altoMax: 13, rocas: 0.15, holgura: 0, sotobosque: 'natural', densidadSoto: 0.6, variacion: 0.75, semilla: 1 },
     campos: [NUM('radio', 'Radio', 5, 2000, 1), { k: 'especie', n: 'Especie', t: 'sel', op: ESPECIES }, NUM('densidad', 'Árboles cada 1000 m²', 0.2, 40, 0.2),
       NUM('tamano', 'Tamaño de los árboles con modelo (×)', 0.3, 3, 0.05),
       NUM('altoMin', 'Altura mínima (sencillos)', 1, 60), NUM('altoMax', 'Altura máxima (sencillos)', 1, 60), NUM('rocas', 'Rocas (proporción)', 0, 1, 0.05),
       NUM('holgura', 'Espacio libre junto a los caminos (m)', 0, 40, 0.5),
       // Sotobosque: lo que crece bajo los árboles (js/pradera.js). «Natural»: hierba de sombra, menos flores y una orla de hierba alta en el borde
       { k: 'sotobosque', n: 'Sotobosque', t: 'sel', op: [['natural', 'Natural (hierba de sombra y orla)'], ['hierba', 'Hierba'], ['hierbaAlta', 'Hierba alta'], ['flores', 'Flores'], ['prado', 'Como el prado de fuera'], ['nada', 'Suelo limpio']] },
-      NUM('densidadSoto', 'Densidad del sotobosque', 0, 1, 0.05), NUM('semilla', 'Semilla', 1, 99999, 1)] });
+      NUM('densidadSoto', 'Densidad del sotobosque', 0, 1, 0.05),
+      NUM('variacion', 'Aleatoriedad (formas, inclinación y color)', 0, 1, 0.05),
+      NUM('semilla', 'Semilla', 1, 99999, 1)] });
   registrarTipo({ id: 'rocas', nombre: 'Pedregal (área)', icono: '⛰', grupo: 'naturaleza', forma: 'area', radioDefecto: 25,
     props: { radio: 25, cantidad: 30, tamMin: 0.6, tamMax: 4, color: '#7d7a74', forma: 'variada', piedra: 'mezcla', semilla: 1 },
     campos: [NUM('radio', 'Radio', 2, 1000, 1), NUM('cantidad', 'Cantidad', 1, 600, 1), NUM('tamMin', 'Tamaño mínimo', 0.1, 50, 0.1), NUM('tamMax', 'Tamaño máximo', 0.1, 80, 0.1),
@@ -261,10 +280,47 @@
     campos: [{ k: 'modelo', n: 'Modelo', t: 'sel', op: Object.entries(PUENTES).map(([k, v]) => [k, v.nombre]) },
       NUM('largo', 'Largo (m, 0 = el del modelo)', 0, 200, 0.5), NUM('ancho', 'Ancho de la calzada (m, 0 = el del modelo)', 0, 40, 0.5)] });
 
+  // Catálogo completo de casas del Creador de Pueblos elegibles directamente desde Colocar (GLB, andaluzas, madera artesanal y piedra)
+  const CASAS_PUEBLO = {
+    casa_entramado:    { nombre: 'Casa de entramado',     corto: 'Entramado',      icono: '🏡', categoria: 'glb',      motor: 'glb',    huella: [7.4, 8.0],   alto: 9.4,  desc: 'Medieval con vigas de madera, fachada pintada y tejado personalizable' },
+    cabana:            { nombre: 'Cabaña de troncos',     corto: 'Cabaña troncos', icono: '🛖', categoria: 'glb',      motor: 'glb',    huella: [8.7, 8.1],   alto: 6.0,  desc: 'Cabaña robusta de troncos con zócalo de piedra y tejado rústico' },
+    casa_andaluza_5v:  { nombre: 'Casa andaluza (5 vent.)', corto: 'Andaluza 5V',  icono: '🏘', categoria: 'andaluza', motor: 'glb',    huella: [8.2, 6.4],   alto: 6.8,  desc: 'Casa blanca encalada con rejas, teja árabe y macetas' },
+    casa_andaluza_5v_b:{ nombre: 'Casa andaluza (patio)', corto: 'Andaluza B',     icono: '🏠', categoria: 'andaluza', motor: 'glb',    huella: [8.2, 6.4],   alto: 6.8,  desc: 'Variante andaluza encalada con huecos asimétricos y espejo' },
+    casa_rustica:      { nombre: 'Casa rústica buganvilla', corto: 'Rústica flor', icono: '🌺', categoria: 'andaluza', motor: 'glb',    huella: [9.4, 8.6],   alto: 7.2,  desc: 'Casa mediterránea con buganvilla trepadora, geranios y macetas' },
+    casa_dos_plantas:  { nombre: 'Casona andaluza 2 pl.', corto: 'Andaluza 2P',    icono: '🏛', categoria: 'andaluza', motor: 'glb',    huella: [12.2, 12.2], alto: 10.2, desc: 'Casa señorial andaluza de dos plantas con balcones de forja' },
+    madera_cabana:     { nombre: 'Cabaña artesanal',      corto: 'Cabaña madera',  icono: '🪵', categoria: 'madera',   motor: 'madera', huella: [7.6, 6.6],   alto: 5.4,  desc: 'Tablón artesanal con chimenea, leñera, barril y piedra de afilar' },
+    madera_piedra:     { nombre: 'Casa zócalo piedra',    corto: 'Zócalo piedra',  icono: '🧱', categoria: 'madera',   motor: 'madera', huella: [7.8, 6.6],   alto: 5.8,  desc: 'Base alta de mampostería y planta superior de tablones' },
+    madera_taller:     { nombre: 'Taller / Herrería',     corto: 'Taller madera',  icono: '⚒',  categoria: 'madera',   motor: 'madera', huella: [9.4, 7.2],   alto: 5.6,  desc: 'Edificio ancho de oficio con portón, ventanas dobles y cobertizo' },
+    madera_choza:      { nombre: 'Choza rural',           corto: 'Choza rural',    icono: '🏕', categoria: 'madera',   motor: 'madera', huella: [5.4, 5.0],   alto: 4.2,  desc: 'Pequeña vivienda rústica de bosque o frontera' },
+    madera_rota:       { nombre: 'Cabaña abandonada',     corto: 'Abandonada',     icono: '🏚', categoria: 'madera',   motor: 'madera', huella: [7.6, 6.6],   alto: 5.2,  desc: 'Cabaña envejecida con tablones rotos y fachada deteriorada' },
+    piedra_aldeana:    { nombre: 'Casa de piedra aldeana',corto: 'Piedra aldeana', icono: '🏠', categoria: 'piedra',   motor: 'piedra', huella: [8.4, 7.2],   alto: 7.4,  desc: 'Casa de mampostería con aleros de madera, chimenea y ventanas cálidas' },
+    piedra_senorial:   { nombre: 'Posada / Casona',       corto: 'Posada señorial',icono: '🏨', categoria: 'piedra',   motor: 'piedra', huella: [11.2, 8.8],  alto: 10.6, desc: 'Edificio de dos plantas con balcón de madera, arcos y cartel de posada' },
+    piedra_torre:      { nombre: 'Casa torre medieval',   corto: 'Torre medieval', icono: '🏰', categoria: 'piedra',   motor: 'piedra', huella: [7.2, 7.2],   alto: 13.8, desc: 'Vivienda fortificada de piedra con almenas y aguja de pizarra' },
+    piedra_enana:      { nombre: 'Casa enana de granito', corto: 'Casa enana',     icono: '⛏',  categoria: 'piedra',   motor: 'piedra', huella: [9.2, 7.8],   alto: 6.8,  desc: 'Construcción sólida de sillería biselada con remates de bronce y hogar' }
+  };
+  const MODELOS_CASA_PUEBLO = Object.entries(CASAS_PUEBLO).map(([k, v]) => [k, v.nombre]);
+  const OP_TEJADO_CASA = [['', 'Automático (según variante)'], ['t01', 'Teja árabe roja'], ['t02', 'Pizarra oscura'], ['t03', 'Tablillas madera'], ['t04', 'Teja con musgo'], ['t06', 'Teja gris'], ['t07', 'Paja rural'], ['t08', 'Teja plana'], ['t09', 'Escamas barro'], ['t10', 'Losas con liquen']];
+  const OP_PIEDRA_CASA = [['', 'Automática (según variante)'], ['t01', 'Mampostería'], ['t02', 'Sillar claro'], ['t03', 'Pizarra apilada'], ['t04', 'Arenisca'], ['t05', 'Cantos'], ['t06', 'Sillar oscuro'], ['t07', 'Encalado'], ['t08', 'Granito'], ['t09', 'Travertino'], ['t10', 'Piedra y ladrillo']];
+  const OP_MADERA_CASA = [['', 'Automática (según variante)'], ['t01', 'Tablón con nudos'], ['t02', 'Troncos'], ['t03', 'Tablón gris'], ['t04', 'Tablón con musgo'], ['t05', 'Viga oscura'], ['t06', 'Pino'], ['t07', 'Tablón claro'], ['t08', 'Corteza'], ['t09', 'Tablón tallado'], ['t10', 'Tablón quemado']];
+
+  registrarTipo({ id: 'casa_pueblo', nombre: 'Casa del pueblo', icono: '🏡', grupo: 'casas',
+    props: { modelo: 'casa_entramado', variante: 0, espejo: false, tejado: '', piedra: '', madera: '', plantas: 2, semilla: 1, aleatorio: true, huella: [7.4, 8.0] },
+    campos: [
+      { k: 'modelo', n: 'Modelo de casa', t: 'sel', op: MODELOS_CASA_PUEBLO },
+      { k: 'variante', n: 'Variante de textura y color', t: 'rango', min: 0, max: 11, paso: 1 },
+      { k: 'espejo', n: 'Invertir en espejo', t: 'bool' },
+      { k: 'tejado', n: 'Tejado (sobrescribir)', t: 'sel', op: OP_TEJADO_CASA },
+      { k: 'piedra', n: 'Piedra / zócalo', t: 'sel', op: OP_PIEDRA_CASA },
+      { k: 'madera', n: 'Madera / vigas', t: 'sel', op: OP_MADERA_CASA },
+      { k: 'plantas', n: 'Plantas (casas de piedra)', t: 'rango', min: 1, max: 3, paso: 1 },
+      { k: 'aleatorio', n: 'Variar textura y giro al colocar', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+
   // Casa sencilla de sólido exacto (paredes de foto y azotea plana o tejado a dos aguas): la usan los tejados del nivel
   // de plataformas, que el juego necesita para chocar. ancho: su X local; fondo: su Z local; alto: hasta el alero.
   // Con tejado 'dos_aguas', la cumbrera va a lo largo del ancho, a altoTejado m sobre el alero.
-  registrarTipo({ id: 'casa', nombre: 'Casa (sólido)', icono: '🏠', grupo: 'basicos', props: { ancho: 6, fondo: 6, alto: 4, tejado: 'plano', altoTejado: 2, pared: 'piedra/t07', cubierta: 'tejados/t01' },
+  registrarTipo({ id: 'casa', nombre: 'Casa (sólido)', icono: '🏠', grupo: 'casas', props: { ancho: 6, fondo: 6, alto: 4, tejado: 'plano', altoTejado: 2, pared: 'piedra/t07', cubierta: 'tejados/t01' },
     campos: [NUM('ancho', 'Ancho', 1, 60, 0.1), NUM('fondo', 'Fondo', 1, 60, 0.1), NUM('alto', 'Alto (hasta el alero)', 0.5, 40, 0.1),
       { k: 'tejado', n: 'Tejado', t: 'sel', op: [['plano', 'Azotea plana'], ['dos_aguas', 'A dos aguas']] }, NUM('altoTejado', 'Alto del tejado (dos aguas)', 0.3, 12, 0.1)] });
   // Cascada: salto parabólico 3D de ancho × alto con rocas aleatorias del color de la montaña, texturas de agua/roca (incl. Poly Haven), poza y bruma
@@ -580,6 +636,105 @@
       NUM('velocidad', 'Velocidad', 0.3, 2.5, 0.1),
       NUM('semilla', 'Semilla', 1, 99999, 1)
     ] });
+  // Portales mágicos / de teletransporte con arco PBR, vórtice animado y salto entre portales del mismo canal
+  registrarTipo({ id: 'portal_magico', nombre: 'Portal mágico', icono: '🌀', grupo: 'juego',
+    props: {
+      estilo: 'arcano', color: '#46c8ff', ancho: 3.6, alto: 5.4, canal: 'santuario',
+      piedraPolyHaven: 'stone_wall', luz: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Estilo del portal', t: 'sel', op: [
+        ['arcano', 'Arco arcano con runas flotantes'],
+        ['runico_enano', 'Pórtico rúnico enano tallado'],
+        ['feerico', 'Portal feérico con piedra musgosa']
+      ] },
+      { k: 'color', n: 'Color del vórtice', t: 'color' },
+      NUM('ancho', 'Ancho del vano (m)', 2.4, 8.0, 0.2),
+      NUM('alto', 'Altura del arco (m)', 3.6, 11.0, 0.2),
+      { k: 'canal', n: 'Canal de teletransporte (empareja portales)', t: 'texto' },
+      { k: 'piedraPolyHaven', n: 'Piedra PBR (Poly Haven)', t: 'sel', op: [
+        ['stone_wall', 'Piedra tallada (stone_wall)'],
+        ['medieval_blocks_05', 'Sillería medieval (medieval_blocks_05)'],
+        ['rock_wall_04', 'Roca esculpida (rock_wall_04)'],
+        ['mossy_rock', 'Roca musgosa (mossy_rock)']
+      ] },
+      { k: 'luz', n: 'Resplandor mágico puntual', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Cofres del tesoro interactivos con tapa abatible, bisagras de hierro forjado, monedas/gemas y destello al abrir (E)
+  registrarTipo({ id: 'cofre_tesoro', nombre: 'Cofre del tesoro', icono: '🧰', grupo: 'juego',
+    props: {
+      estilo: 'real', tam: 1.15, abierto: false, botin: 'oro', luz: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Estilo del cofre', t: 'sel', op: [
+        ['real', 'Cofre real de roble y oro'],
+        ['pirata', 'Cofre pirata de hierro forjado'],
+        ['enano', 'Arca enana de bronce y obsidiana']
+      ] },
+      NUM('tam', 'Escala del cofre', 0.65, 2.4, 0.05),
+      { k: 'botin', n: 'Tesoro interior', t: 'sel', op: [
+        ['oro', 'Montaña de monedas de oro y rubíes'],
+        ['gemas', 'Gemas arcanas (zafiros y esmeraldas)'],
+        ['reliquia', 'Reliquia luminosa y cáliz dorado']
+      ] },
+      { k: 'abierto', n: 'Empezar abierto', t: 'bool' },
+      { k: 'luz', n: 'Resplandor al abrir', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Monolitos, estatuas guardianas, menhires y fuentes antiguas PBR (interactivos en modo prueba: bendición temporal)
+  registrarTipo({ id: 'monolito', nombre: 'Monolito / Estatua / Fuente', icono: '🗿', grupo: 'basicos',
+    props: {
+      estilo: 'obelisco_runico', tam: 1.2, colorRunas: '#4ae6ff', piedraPolyHaven: 'stone_wall',
+      musgo: 0.75, luz: true, semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Monumento', t: 'sel', op: [
+        ['obelisco_runico', 'Obelisco rúnico luminoso'],
+        ['estatua_guardian', 'Estatua de caballero guardián'],
+        ['menhir_circulo', 'Círculo de menhires druídicos'],
+        ['fuente_antigua', 'Fuente antigua con chorros de agua']
+      ] },
+      NUM('tam', 'Tamaño / escala', 0.6, 2.6, 0.1),
+      { k: 'colorRunas', n: 'Color de runas / brillo', t: 'color' },
+      { k: 'piedraPolyHaven', n: 'Piedra PBR (Poly Haven)', t: 'sel', op: [
+        ['stone_wall', 'Piedra tallada (stone_wall)'],
+        ['medieval_blocks_05', 'Sillería medieval (medieval_blocks_05)'],
+        ['rock_wall_04', 'Roca monolítica (rock_wall_04)'],
+        ['mossy_rock', 'Roca musgosa (mossy_rock)']
+      ] },
+      NUM('musgo', 'Musgo y pátina', 0, 1.5, 0.1),
+      { k: 'luz', n: 'Emitir luz mística', t: 'bool' },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
+  // Molinos de viento medievales y norias de agua animadas PBR
+  registrarTipo({ id: 'molino', nombre: 'Molino / Noria de agua', icono: '⚙️', grupo: 'casas',
+    props: {
+      estilo: 'viento', alto: 12.5, radioAspas: 5.6, velocidad: 1.0,
+      piedraPolyHaven: 'medieval_blocks_05', tejadoPolyHaven: 'roof_slates_02', semilla: 1
+    },
+    campos: [
+      { k: 'estilo', n: 'Tipo de mecanismo', t: 'sel', op: [
+        ['viento', 'Molino de viento medieval (aspas giratorias)'],
+        ['noria', 'Noria de agua de ribera (rueda hidráulica)']
+      ] },
+      NUM('alto', 'Altura (m)', 4.5, 22, 0.5),
+      NUM('radioAspas', 'Radio de aspas / rueda (m)', 2.0, 9.5, 0.2),
+      NUM('velocidad', 'Velocidad de giro', 0.1, 3.0, 0.1),
+      { k: 'piedraPolyHaven', n: 'Piedra PBR (Poly Haven)', t: 'sel', op: [
+        ['medieval_blocks_05', 'Sillería medieval (medieval_blocks_05)'],
+        ['stone_wall', 'Muro de piedra (stone_wall)'],
+        ['rustic_stone_wall_02', 'Piedra rústica (rustic_stone_wall_02)'],
+        ['castle_brick_02_red', 'Ladrillo antiguo (castle_brick_02_red)']
+      ] },
+      { k: 'tejadoPolyHaven', n: 'Tejado PBR (Poly Haven)', t: 'sel', op: [
+        ['roof_slates_02', 'Pizarra medieval (roof_slates_02)'],
+        ['clay_roof_tiles_02', 'Teja de barro (clay_roof_tiles_02)'],
+        ['wood_planks', 'Tablones de madera (wood_planks)'],
+        ['dark_wood', 'Madera oscura envejecida (dark_wood)']
+      ] },
+      NUM('semilla', 'Semilla', 1, 99999, 1)
+    ] });
   // ----- Elementos del juego de plataformas (los lee el juego tal cual; ver docs/FORMATO-ESCENARIO.md) -----
   // Trampolín: sólido elíptico de radio (o ancho × fondo) de la base a la base + alto; al pisarlo lanza hasta impulso m
   registrarTipo({ id: 'trampolin', nombre: 'Trampolín', icono: '🍄', grupo: 'juego', props: { radio: 1.4, alto: 0.6, impulso: 6, forma: 'seta' },
@@ -662,13 +817,21 @@
   registrarTipo({ id: 'glb', nombre: 'Modelo GLB', icono: '🧊', grupo: 'modelos', props: { modelo: '', alturaObjetivo: 0, sombras: true },
     campos: [{ k: 'modelo', n: 'Modelo', t: 'glb' }, NUM('alturaObjetivo', 'Ajustar a altura (m, 0 = original)', 0, 500, 0.1), { k: 'sombras', n: 'Sombras', t: 'bool' }] });
 
-  const ESTILOS_PUEBLO = [['andaluz', 'Andaluz (casas encaladas)'], ['l2_fantasy', 'Fantasía (L2)'], ['european', 'Europeo'], ['fortified', 'Fortificado'], ['trade', 'Comercio'], ['dwarven', 'Enano'], ['elven', 'Élfico'], ['desert', 'Desierto'], ['nordic', 'Nórdico'], ['oriental', 'Oriental'], ['swamp', 'Pantano']];
-  registrarTipo({ id: 'pueblo', nombre: 'Pueblo', icono: '🏘', grupo: 'rpg', forma: 'area', radioDefecto: 100,
+  const ESTILOS_PUEBLO = [['andaluz', 'Pueblo Andaluz (casas encaladas)'], ['l2_fantasy', 'Fantasía (Talking Island / Dion)'], ['european', 'Medieval Europeo (Gludio)'], ['frontier', 'Rural de Frontera (Floran)'], ['fortified', 'Bastión Fortificado (Oren)'], ['trade', 'Ciudad Comercial (Giran)'], ['dwarven', 'Aldea Enana de Piedra'], ['elven', 'Pueblo Élfico Sagrado']];
+  registrarTipo({ id: 'pueblo', nombre: 'Pueblo completo', icono: '🏘', grupo: 'casas', forma: 'area', radioDefecto: 100,
     props: { radio: 100, nivel: 1, cfg: null, notas: '' },
-    campos: [{ k: 'cfg.size', n: 'Tamaño (2 aldea – 5 ciudadela)', t: 'rango', min: 2, max: 5, paso: 1 }, { k: 'cfg.style', n: 'Estilo', t: 'sel', op: ESTILOS_PUEBLO },
-      { k: 'cfg.casas', n: 'Casas', t: 'sel', op: [['variada', 'Las del estilo'], ['andaluza', 'Andaluzas encaladas'], ['glb', 'Entramado y cabaña'], ['original', 'Piedra y tejado'], ['madera', 'Madera'], ['mixta', 'Piedra y madera']] },
-      { k: 'cfg.seed', n: 'Semilla', t: 'num', min: 1, max: 99999, paso: 1 }, { k: 'cfg.hasWalls', n: 'Murallas', t: 'bool' }, { k: 'cfg.hasRiver', n: 'Río', t: 'bool' },
-      NUM('nivel', 'Nivel', 1, 99, 1), { k: 'notas', n: 'Notas', t: 'texto' }],
+    campos: [
+      { k: 'cfg.style', n: 'Estilo arquitectónico', t: 'sel', op: ESTILOS_PUEBLO },
+      { k: 'cfg.size', n: 'Tamaño (2 aldea – 5 ciudadela)', t: 'rango', min: 2, max: 5, paso: 1 },
+      { k: 'cfg.casas', n: 'Modelo de casas', t: 'sel', op: [['variada', 'Variado (entramado, cabañas y piedra)'], ['andaluza', 'Andaluzas encaladas (4 modelos GLB)'], ['glb', 'Solo GLB (entramado + cabaña)'], ['casa_entramado', 'Solo Casa de Entramado (GLB)'], ['cabana', 'Solo Cabaña de Troncos (GLB)'], ['madera', 'Solo Cabañas de Madera artesanal'], ['original', 'Solo Piedra y tejado'], ['mixta', 'Mixto (piedra y madera)']] },
+      { k: 'cfg.trazado', n: 'Trazado de calles', t: 'sel', op: [['manzanas', 'Manzanas con parcelas'], ['adosadas', 'Casas unidas en hilera'], ['clasico', 'Clásico orgánico']] },
+      { k: 'cfg.casaVar', n: 'Variación de casas', t: 'sel', op: [['alta', 'Variada (texturas, tamaños y giros)'], ['libre', 'Orientación libre (90°/360°)'], ['alineada', 'Alineadas a la calle']] },
+      { k: 'cfg.seed', n: 'Semilla', t: 'num', min: 1, max: 99999, paso: 1 },
+      { k: 'cfg.hasWalls', n: 'Murallas defensivas', t: 'bool' },
+      { k: 'cfg.hasRiver', n: 'Río interior', t: 'bool' },
+      NUM('nivel', 'Nivel RPG', 1, 99, 1),
+      { k: 'notas', n: 'Notas', t: 'texto' }
+    ],
     accion: 'pueblo' });
   registrarTipo({ id: 'zona', nombre: 'Zona de combate', icono: '⚔', grupo: 'rpg', forma: 'area', radioDefecto: 60,
     props: { radio: 60, subtipo: 'caza', nivelMin: 1, nivelMax: 5, enemigos: [], semilla: 1 },
@@ -730,6 +893,7 @@
         materiales: new Uint8Array(res * res),
         vegetacion: new Uint8Array(res * res), // hierba, trigo, flores… pintados (ver codVegetacion); 0 = automático
         hierbaAuto: 0.6,                        // densidad de la hierba automática sobre los suelos de hierba (0 = sin)
+        praderaAuto: { hierba: true, flores: true, hierbaAlta: true, juncos: true, trigo: false, bambu: false },
         agua: { activa: false, nivel: 0, color: null },
         bordes: 'cortado' // 'cortado' (se ve el borde) o 'infinito' (suelo que se extiende)
       },
@@ -1137,6 +1301,238 @@
     return { region: reg, altura: objetivo };
   }
 
+  // Adapta el terreno de un pueblo conservando pendientes naturales <= maxPendiente (20% por defecto).
+  // Solo allana la plaza central (~16 m) y, donde la ladera supera el 20%, excava y rellena en terrazas
+  // (bancales siguiendo las curvas de nivel) reduciendo la pendiente navegable al <= 20% y pintando
+  // roca expuesta en los taludes excavados en la pared.
+  // Modos: 'adaptado' (defecto: conserva <= 20%, excava > 20%), 'terrazas' (bancales marcados en > 8%), 'plano'.
+  function adaptarTerrenoPueblo(esc, x, z, radio, opts) {
+    const o = opts || {};
+    const modo = o.modo || 'adaptado';
+    if (modo === 'plano') {
+      return allanarArea(esc, x, z, radio, o.objetivo, o.margen);
+    }
+
+    const t = esc.terreno, r = t.res, p = paso(esc);
+    const maxPend = clamp(o.maxPendiente == null ? 0.20 : o.maxPendiente, 0.08, 0.45);
+    const radioPlaza = clamp(o.radioPlaza == null ? Math.min(16.5, radio * 0.28) : o.radioPlaza, 8, Math.min(20, radio * 0.45));
+    const margenPlaza = Math.max(7.5, radioPlaza * 0.55);
+    const margen = o.margen == null ? Math.max(12, radio * 0.34) : o.margen;
+    const radioTotal = radio + margen;
+    const reg = regionPincel(esc, x, z, radioTotal);
+    const wGrid = reg.i1 - reg.i0 + 1;
+    const hGrid = reg.j1 - reg.j0 + 1;
+    const total = wGrid * hGrid;
+    if (total <= 0) return { region: reg, altura: alturaEn(esc, x, z), terrazas: false };
+
+    const orig = new Float32Array(total);
+    const h = new Float32Array(total);
+    const wZona = new Float32Array(total);
+    const wPlaza = new Float32Array(total);
+    const pendOrig = new Float32Array(total);
+
+    // 1. Copia alturas y calcula pesos radiales + altura media natural de la plaza central
+    let sumaPlaza = 0, pesoPlaza = 0;
+    for (let j = reg.j0; j <= reg.j1; j++) {
+      const lj = j - reg.j0;
+      const wz = -t.tam / 2 + j * p;
+      for (let i = reg.i0; i <= reg.i1; i++) {
+        const li = i - reg.i0;
+        const idxL = lj * wGrid + li;
+        const wx = -t.tam / 2 + i * p;
+        const val = t.alturas[j * r + i];
+        orig[idxL] = val;
+        h[idxL] = val;
+
+        const d = Math.hypot(wx - x, wz - z);
+        if (d <= radioTotal) {
+          wZona[idxL] = d <= radio ? 1 : suave(1 - (d - radio) / Math.max(1, margen));
+        }
+        if (d <= radioPlaza + margenPlaza) {
+          const wp = d <= radioPlaza ? 1 : suave(1 - (d - radioPlaza) / margenPlaza);
+          wPlaza[idxL] = wp;
+          if (d <= radioPlaza * 0.85) {
+            const wCen = 1.0 + (1 - d / Math.max(1, radioPlaza * 0.85)) * 2.5;
+            sumaPlaza += val * wCen;
+            pesoPlaza += wCen;
+          }
+        }
+      }
+    }
+    const hPlaza = o.objetivo != null ? o.objetivo : (pesoPlaza > 0 ? sumaPlaza / pesoPlaza : alturaEn(esc, x, z));
+
+    // 2. Mide la pendiente natural original en cada celda (para distinguir zonas <= 20% de paredes > 20%)
+    let maxPendInicial = 0;
+    for (let lj = 0; lj < hGrid; lj++) {
+      const jA = Math.max(0, lj - 1), jB = Math.min(hGrid - 1, lj + 1);
+      const dZ = Math.max(1, jB - jA) * p;
+      for (let li = 0; li < wGrid; li++) {
+        const iA = Math.max(0, li - 1), iB = Math.min(wGrid - 1, li + 1);
+        const dX = Math.max(1, iB - iA) * p;
+        const idxL = lj * wGrid + li;
+        const gx = (orig[lj * wGrid + iB] - orig[lj * wGrid + iA]) / dX;
+        const gz = (orig[jB * wGrid + li] - orig[jA * wGrid + li]) / dZ;
+        const s = Math.hypot(gx, gz);
+        pendOrig[idxL] = s;
+        if (wZona[idxL] > 0.5 && s > maxPendInicial) maxPendInicial = s;
+      }
+    }
+
+    // 3. Conserva la pendiente natural también en la plaza cuando es <= 20%.
+    //    Solo en modo 'terrazas' marca un bancal llano para la plaza central.
+    if (modo === 'terrazas') {
+      for (let idxL = 0; idxL < total; idxL++) {
+        if (wPlaza[idxL] > 0) {
+          h[idxL] = lerp(h[idxL], hPlaza, wPlaza[idxL] * 0.85);
+        }
+      }
+    }
+
+    // 4. Envolvente Lipschitz por barrido rápido (Fast Sweeping de corte y relleno):
+    //    - hCorte (excavar la pared cuesta arriba): nunca supera vecino + lim*dist
+    //    - hRelleno (terraplén cuesta abajo): nunca cae por debajo de vecino - lim*dist
+    //    Teorema: cualquier mezcla convexa α·hCorte + (1-α)·hRelleno garantiza |∇h| <= lim en toda la aldea
+    //    en O(N) y deja INTACTAS las zonas donde la pendiente natural ya era <= 20%.
+    const vecinos8 = [
+      [-1, 0, p], [1, 0, p], [0, -1, p], [0, 1, p],
+      [-1, -1, p * Math.SQRT2], [1, -1, p * Math.SQRT2],
+      [-1, 1, p * Math.SQRT2], [1, 1, p * Math.SQRT2]
+    ];
+    const barrerEnvolvente = (baseArr, limMax, esCorte) => {
+      const out = new Float32Array(baseArr);
+      const dirs = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
+      for (let pas = 0; pas < 2; pas++) {
+        for (let dIdx = 0; dIdx < 4; dIdx++) {
+          const sx = dirs[dIdx][0], sy = dirs[dIdx][1];
+          const iIni = sx > 0 ? 0 : wGrid - 1, iFin = sx > 0 ? wGrid : -1;
+          const jIni = sy > 0 ? 0 : hGrid - 1, jFin = sy > 0 ? hGrid : -1;
+          for (let lj = jIni; lj !== jFin; lj += sy) {
+            for (let li = iIni; li !== iFin; li += sx) {
+              const a = lj * wGrid + li;
+              const wA = wZona[a];
+              if (wA <= 0.001) continue;
+              // En el interior del pueblo se exige limMax (20%); en el borde exterior vuelve a la ladera natural
+              const lim = lerp(1.45, limMax, wA);
+              let val = out[a];
+              for (let vn = 0; vn < 8; vn++) {
+                const ni = li + vecinos8[vn][0], nj = lj + vecinos8[vn][1];
+                if (ni < 0 || ni >= wGrid || nj < 0 || nj >= hGrid) continue;
+                const b = nj * wGrid + ni;
+                const stepLim = lim * vecinos8[vn][2];
+                if (esCorte) {
+                  const top = out[b] + stepLim;
+                  if (top < val) val = top;
+                } else {
+                  const bot = out[b] - stepLim;
+                  if (bot > val) val = bot;
+                }
+              }
+              out[a] = val;
+            }
+          }
+        }
+      }
+      return out;
+    };
+
+    const aplicarCorteRelleno = (arr, limMax, sesgoCorte) => {
+      const hCorte = barrerEnvolvente(arr, limMax, true);
+      const hRelleno = barrerEnvolvente(arr, limMax, false);
+      const out = new Float32Array(total);
+      for (let idxL = 0; idxL < total; idxL++) {
+        const wZ = wZona[idxL];
+        if (wZ <= 0.001) { out[idxL] = arr[idxL]; continue; }
+        out[idxL] = hCorte[idxL] * sesgoCorte + hRelleno[idxL] * (1 - sesgoCorte);
+      }
+      return out;
+    };
+
+    const necesitaRecorte = maxPendInicial > maxPend * 0.98 || modo === 'terrazas';
+    if (necesitaRecorte) {
+      // Corte y relleno equilibrado (ligero sesgo 0.52 a excavar en la pared cuesta arriba)
+      let hSol = aplicarCorteRelleno(h, maxPend * 0.96, 0.52);
+
+      // 5. Esculpido de terrazas (bancales siguiendo las curvas de nivel) en las zonas que superaban el 20%
+      //    (o en todo terreno > 8% cuando el modo es 'terrazas').
+      const pasoTer = modo === 'terrazas' ? 2.6 : 3.0;
+      const umbralIni = modo === 'terrazas' ? 0.075 : (maxPend * 0.95);
+      const umbralPleno = modo === 'terrazas' ? 0.19 : (maxPend + 0.14);
+      const fuerzaTer = modo === 'terrazas' ? 0.78 : 0.58;
+      const amplitudOnda = modo === 'terrazas' ? 0.80 : 0.66;
+
+      let sPl = 0, pPl = 0;
+      for (let idxL = 0; idxL < total; idxL++) {
+        if (wPlaza[idxL] > 0.75) { sPl += hSol[idxL] * wPlaza[idxL]; pPl += wPlaza[idxL]; }
+      }
+      const hPlazaSol = pPl > 0 ? sPl / pPl : hPlaza;
+
+      for (let idxL = 0; idxL < total; idxL++) {
+        const wZ = wZona[idxL];
+        if (wZ <= 0.01) continue;
+        if (modo === 'terrazas' && wPlaza[idxL] > 0) {
+          hSol[idxL] = lerp(hSol[idxL], hPlazaSol, wPlaza[idxL] * 0.85);
+        }
+        const pIni = pendOrig[idxL];
+        if (pIni <= umbralIni) continue;
+        const tPend = suave(clamp((pIni - umbralIni) / Math.max(0.04, umbralPleno - umbralIni), 0, 1));
+        const mezcla = tPend * wZ * (modo === 'terrazas' ? (1 - wPlaza[idxL]) : 1) * fuerzaTer;
+        if (mezcla <= 0.005) continue;
+        const rel = (hSol[idxL] - hPlazaSol) / pasoTer;
+        const entero = Math.floor(rel);
+        const fase = rel - entero; // 0..1 dentro del bancal
+        // Meseta suave en cada bancal y talud contenido en los bordes
+        const faseTer = fase - (Math.sin(fase * Math.PI * 2) / (Math.PI * 2)) * amplitudOnda;
+        const hTer = hPlazaSol + (entero + faseTer) * pasoTer;
+        hSol[idxL] = lerp(hSol[idxL], hTer, mezcla);
+      }
+
+      // 6. Pasada final de envolvente Lipschitz garantizando pendiente <= 20% en toda la aldea (plaza integrada)
+      hSol = aplicarCorteRelleno(hSol, maxPend * (modo === 'terrazas' ? 1.02 : 0.99), 0.50);
+      h.set(hSol);
+    }
+
+    // 7. Vuelca alturas modificadas y pinta roca/estratos en los taludes excavados en la pared
+    const hasVeg = t.vegetacion && t.vegetacion.length === r * r;
+    for (let j = reg.j0; j <= reg.j1; j++) {
+      const lj = j - reg.j0;
+      for (let i = reg.i0; i <= reg.i1; i++) {
+        const li = i - reg.i0;
+        const idxL = lj * wGrid + li;
+        const k = j * r + i;
+        t.alturas[k] = h[idxL];
+      }
+    }
+    for (let j = reg.j0; j <= reg.j1; j++) {
+      const lj = j - reg.j0;
+      const jA = Math.max(0, lj - 1), jB = Math.min(hGrid - 1, lj + 1);
+      const dZ = Math.max(1, jB - jA) * p;
+      for (let i = reg.i0; i <= reg.i1; i++) {
+        const li = i - reg.i0;
+        const idxL = lj * wGrid + li;
+        if (wZona[idxL] <= 0.05) continue;
+        const delta = orig[idxL] - h[idxL]; // > 0 = excavado en la pared
+        if (Math.abs(delta) < 0.45) continue;
+        const iA = Math.max(0, li - 1), iB = Math.min(wGrid - 1, li + 1);
+        const dX = Math.max(1, iB - iA) * p;
+        const pendPost = Math.hypot(
+          (h[lj * wGrid + iB] - h[lj * wGrid + iA]) / dX,
+          (h[jB * wGrid + li] - h[jA * wGrid + li]) / dZ
+        );
+        const k = j * r + i;
+        // Talud excavado o corte de terraza empinado → roca en estratos (17) o piedra (4)
+        if ((delta > 0.65 && pendPost > 0.16) || pendPost > 0.25) {
+          if (!t.materiales[k] || t.materiales[k] <= 3 || t.materiales[k] === 10) {
+            t.materiales[k] = pendPost > 0.27 ? 17 : 4;
+          }
+          if (hasVeg && pendPost > 0.23) t.vegetacion[k] = VEG_NADA;
+        }
+      }
+    }
+
+    olvidarRango(esc);
+    return { region: reg, altura: hPlaza, terrazas: necesitaRecorte, maxPendInicial };
+  }
+
   // ---------------------------------------------------------------------------
   // 5b. Vegetación baja: hierba, trigo, flores, hierba alta y bambú (se dibuja con js/pradera.js)
   // ---------------------------------------------------------------------------
@@ -1175,6 +1571,14 @@
       return { tipo: pint.tipo, d: pint.d, suelo: mat || materialAuto(esc, i, j, rangoCache(esc)), pintado: true };
     }
     if (!(t.hierbaAuto > 0)) return null;
+    const pa = t.praderaAuto || { hierba: true, flores: true, hierbaAlta: true, juncos: true, trigo: false, bambu: false };
+    const activos = [];
+    if (pa.hierba !== false) activos.push('hierba');
+    if (pa.flores !== false) activos.push('flores');
+    if (pa.hierbaAlta !== false) activos.push('hierbaAlta');
+    if (pa.trigo) activos.push('trigo');
+    if (pa.bambu) activos.push('bambu');
+    if (!activos.length) return null;
     const suelo = mat || materialAuto(esc, i, j, rangoCache(esc));
     const f = SUELOS_CON_HIERBA[suelo];
     if (!f) return null;
@@ -1186,8 +1590,19 @@
     const prado = N.ruido(x / 90 + 40, z / 90 - 17);                   // praderas con flores
     const alta = N.ruido(x / 70 - 9, z / 70 + 23);                     // matorral de hierba alta
     const d = clamp(t.hierbaAuto * f * (0.35 + manchas * 0.9), 0, 1);
-    const tipo = prado > 0.5 ? 'flores' : alta > 0.5 && suelo !== 2 ? 'hierbaAlta' : 'hierba';
-    return { tipo, d: tipo === 'hierbaAlta' ? d * 0.7 : d, suelo };
+    let tipo = activos[0];
+    if (activos.length > 1) {
+      if (pa.flores !== false && prado > 0.36) tipo = 'flores';
+      else if (pa.trigo && prado < -0.18) tipo = 'trigo';
+      else if (pa.bambu && alta < -0.25) tipo = 'bambu';
+      else if (pa.hierbaAlta !== false && alta > 0.45 && suelo !== 2) tipo = 'hierbaAlta';
+      else if (pa.hierba !== false) tipo = 'hierba';
+      else {
+        const idx = Math.floor(((N.ruido(x / 42 + 7, z / 42 - 11) * 0.5 + 0.5) * activos.length)) % activos.length;
+        tipo = activos[Math.max(0, idx)];
+      }
+    }
+    return { tipo, d: tipo === 'hierbaAlta' ? d * 0.75 : d, suelo };
   }
   // op: { x, z, radio, tipo: 'hierba'|'trigo'|'flores'|'hierbaAlta'|'bambu'|'auto'|'nada', densidad (0–1) }
   function pintarVegetacion(esc, op) {
@@ -1422,8 +1837,15 @@
     };
     delete el.props.nombre;
     if (tipo === 'pueblo') {
-      if (!el.props.cfg) el.props.cfg = cfgPuebloPorDefecto(hashTexto(el.id + esc.semilla), 3);
+      const baseCfg = cfgPuebloPorDefecto(hashTexto(el.id + esc.semilla), (el.props.cfg && el.props.cfg.size) || 3);
+      el.props.cfg = el.props.cfg ? Object.assign(baseCfg, el.props.cfg) : baseCfg;
+      if (el.props.cfg.style === 'andaluz' && (!props || !props.cfg || !props.cfg.casas)) el.props.cfg.casas = 'andaluza';
       if (!props || props.radio == null) el.props.radio = radioPueblo(el.props.cfg.size);
+    }
+    if (tipo === 'casa_pueblo') {
+      const defCasa = CASAS_PUEBLO[el.props.modelo] || CASAS_PUEBLO.casa_entramado;
+      el.props.huella = defCasa.huella.slice();
+      if (!props || !props.nombre) el.nombre = defCasa.nombre;
     }
     if (tipo === 'mazmorra' && !el.props.dungeon) el.props.dungeon = { id: el.id, name: el.nombre, nivel: el.props.nivel };
     if (def.forma === 'area' && el.props.semilla === 1) el.props.semilla = 1 + (hashTexto(el.id + esc.id) % 99998);
@@ -1461,6 +1883,10 @@
       case 'fumarola_lava': return Math.max((p.largo || 12) * 0.55, (p.ancho || 2.8) * 1.4) * (el.escala || 1);
       case 'ruina': return Math.max((p.ancho || 11) * 0.62, (p.alto || 8.5) * 0.45) * (el.escala || 1);
       case 'fauna': return Math.max(4.0, (p.radio || 26) * 0.45) * (el.escala || 1);
+      case 'portal_magico': return Math.max((p.ancho || 3.6) * 0.95, (p.alto || 5.4) * 0.65) * (el.escala || 1);
+      case 'cofre_tesoro': return Math.max(1.5, (p.tam || 1.15) * 1.6) * (el.escala || 1);
+      case 'monolito': return ((p.estilo === 'menhir_circulo' ? 7.5 : (p.estilo === 'fuente_antigua' ? 4.4 : 3.2)) * (p.tam || 1.2)) * (el.escala || 1);
+      case 'molino': return Math.max((p.radioAspas || 5.6) * 1.15, (p.alto || 12.5) * 0.48) * (el.escala || 1);
       case 'roca': return (p.tam || 3) * (el.escala || 1);
       case 'meta': case 'checkpoint': return (p.ancho || 12) / 2;
       default: return 3 * (el.escala || 1);
@@ -1789,12 +2215,19 @@
     return n;
   }
 
-  // Coloca un pueblo: allana su terreno. Devuelve la región cambiada.
-  function prepararPueblo(esc, el) {
+  // Coloca un pueblo: conserva pendientes naturales <= 20% y excava terrazas donde el terreno supera el 20%.
+  function prepararPueblo(esc, el, opts) {
     if (el.tipo !== 'pueblo') return null;
     const cfg = el.props.cfg || (el.props.cfg = cfgPuebloPorDefecto(1, 3));
     el.props.radio = el.props.radio || radioPueblo(cfg.size);
-    return allanarArea(esc, el.x, el.z, el.props.radio * 0.9).region;
+    const o = opts || {};
+    const modo = o.modo || cfg.terrenoModo || 'adaptado';
+    const maxPendiente = o.maxPendiente != null ? o.maxPendiente : (cfg.maxPendiente != null ? cfg.maxPendiente : 0.20);
+    return adaptarTerrenoPueblo(esc, el.x, el.z, el.props.radio * 0.92, {
+      modo,
+      maxPendiente,
+      radioPlaza: o.radioPlaza
+    }).region;
   }
 
   // ---------------------------------------------------------------------------
@@ -2342,6 +2775,294 @@
     return null;
   }
   function sobreAgua(esc, x, z, margen) { const a = esc.terreno.agua; return !a.activa || alturaEn(esc, x, z) > a.nivel + (margen || 0); }
+
+  registrarPlantilla({ id: 'mundo_prueba', nombre: 'Mundo de Prueba (Todo en Uno)', icono: '🌟',
+    desc: 'Valle interactivo de exhibición con TODAS las mejoras: praderas floridas con cerezos y almendros en flor (EZ-Tree), cueva de 4 bóvedas con puerta PBR y viaducto sobre abismo, cascada, río con rápidos, puente colgante, noria, molino de viento, ruinas musgosas, zona volcánica, portales de teletransporte, cofres interactivos, fuente, obelisco, estatua guardián, menhires y fauna viva.',
+    tam: 512, resMin: 257, bioma: 'templado',
+    aplicar(esc, rng) {
+      esc.ambiente.hora = 15.6;
+      esc.ambiente.niebla = 0.18;
+      esc.ambiente.nubes = 0.34;
+      esc.terreno.agua = { activa: false, nivel: 0, color: null };
+      esc.terreno.hierbaAuto = 0.96;
+      const t = esc.terreno, r = t.res, p = paso(esc), mitad = t.tam / 2;
+      const N = crearRuido(rng.int(1, 99999));
+
+      // 1) Relieve tipo anfiteatro: pradera florida central, macizo rocoso norte, colina del molino al este y promontorio volcánico al oeste
+      for (let j = 0; j < r; j++) {
+        const z = -mitad + j * p;
+        for (let i = 0; i < r; i++) {
+          const x = -mitad + i * p;
+          const ondul = N.fbm(x / 64, z / 64, 4) * 4.4 + N.ruido(x / 20, z / 20) * 0.9;
+          let h = 4.5 + ondul * 0.38;
+
+          // Cordillera norte para alojar la gran cueva y la cascada (z < -8)
+          const norte = clamp((-7 - z) / 26, 0, 1);
+          if (norte > 0) {
+            const cN = norte * norte * (3 - 2 * norte);
+            const picoC = Math.exp(-((x - 4) * (x - 4)) / (2 * 64 * 64));
+            const picoE = Math.exp(-((x - 32) * (x - 32)) / (2 * 36 * 36));
+            h += cN * (25 + picoC * 26 + picoE * 20 + (N.fbm(x / 32, z / 32, 4) * 0.5 + 0.5) * 14);
+          }
+
+          // Suave loma panorámica al sureste para el molino de viento (44, 52)
+          const dMol = Math.hypot((x - 46) * 0.9, (z - 52) * 0.9);
+          if (dMol < 26) {
+            const fm = clamp(1 - dMol / 26, 0, 1);
+            h += fm * fm * (3 - 2 * fm) * 5.2;
+          }
+
+          // Promontorio basáltico volcánico al oeste (-44, 14)
+          const dVol = Math.hypot((x + 45) * 0.88, (z - 12) * 0.88);
+          if (dVol < 28) {
+            const fv = clamp(1 - dVol / 28, 0, 1);
+            h += fv * fv * (3 - 2 * fv) * (4.2 + (N.ruido(x / 12, z / 12) * 0.5 + 0.5) * 2.2);
+          }
+
+          // Enmarcado montañoso lejano del valle
+          const dBorde = Math.hypot(x, z - 26) / (mitad * 0.90);
+          if (dBorde > 0.64) {
+            const fb = clamp((dBorde - 0.64) / 0.36, 0, 1);
+            h += fb * fb * (24 + (N.fbm(x / 44, z / 44, 3) * 0.5 + 0.5) * 14);
+          }
+
+          // Explanada limpia y transitable en la plaza central, puente y umbral de la cueva
+          const dPlaza = Math.hypot(x * 0.72, (z - 34) * 0.58);
+          if (dPlaza < 30) {
+            const wp = clamp(1 - dPlaza / 30, 0, 1);
+            h = lerp(h, 4.4 + N.ruido(x / 18, z / 18) * 0.28, wp * wp * (3 - 2 * wp));
+          }
+          t.alturas[j * r + i] = h;
+          // Pintar basalto oscuro en el flanco volcánico oeste
+          if (dVol < 18) t.materiales[j * r + i] = dVol < 11 ? 7 : 9;
+        }
+      }
+
+      // 2) Gran Cueva de 4 Bóvedas con Abismo + Viaducto, antorchas potentes, luz exterior limpia y Puerta Monumental PBR
+      const cueva = crearElemento(esc, 'cueva', 0, -12, {
+        nombre: 'Gruta de las Cuatro Maravillas',
+        ancho: 8.0, alto: 6.2, numBovedas: 4, tunel: false,
+        paredModo: 'polyhaven', piedra: 'granito', paredPolyHaven: 'rock_wall_04',
+        suelo: 'empedrado', sueloPolyHaven: 'floor_tiles_06', escalaTex: 3.0,
+        columnas: 'mixto', densidadColumnas: 0.75, columnaPolyHaven: 'stone_wall',
+        detallesPared: 'santuario', detallePolyHaven: 'stone_wall',
+        estalactitas: true, gotas: true, intensidadGotas: 0.55,
+        iluminacion: 'antorchas', luzPuerta: 1.35, alcanceLuzPuerta: 34, hazPuerta: true,
+        intensidadAntorchas: 1.20, alcanceAntorchas: 1.15, densidadAntorchas: 1.0, luzAmbienteCueva: 0.06,
+        semilla: 77,
+        bovedas: [
+          { nombre: 'Vestíbulo de Entrada', ancho: 8.2, alto: 6.3, largo: 11.5, giro: 0, suelo: 'empedrado' },
+          { nombre: 'Sala de las Columnas', ancho: 13.6, alto: 9.8, largo: 16.0, giro: 12, suelo: 'losas_enanas' },
+          { nombre: 'Abismo del Viaducto', ancho: 18.0, alto: 14.5, largo: 20.0, giro: -10, suelo: 'abismo_viaducto' },
+          { nombre: 'Cámara del Manantial', ancho: 14.2, alto: 10.6, largo: 16.5, giro: 14, suelo: 'agua' }
+        ]
+      });
+      cueva.rotY = 0;
+      envolverCuevaConMontana(esc, cueva, { margen: 38, extraCumbre: 18 });
+
+      // Puerta Monumental PBR en la boca de la cueva (abrir/cerrar con [E])
+      const puerta = crearElemento(esc, 'puerta_monumental', 0, -11.4, {
+        nombre: 'Puertas del Santuario', estilo: 'enana', ancho: 7.4, alto: 6.0,
+        modoApertura: 'manual', piedraPolyHaven: 'stone_wall', puertaPolyHaven: 'dark_wood',
+        runas: true, colorRunas: '#4ae6ff', abierta: false, semilla: 12
+      });
+      puerta.rotY = 0;
+
+      // Braseros flanqueando el pórtico exterior
+      crearElemento(esc, 'antorcha', -5.4, -7.8, { nombre: 'Brasero Izquierdo', estilo: 'brasero', tam: 1.2, intensidad: 8.5, alcance: 26 });
+      crearElemento(esc, 'antorcha', 5.4, -7.8, { nombre: 'Brasero Derecho', estilo: 'brasero', tam: 1.2, intensidad: 8.5, alcance: 26 });
+
+      // 3) Cascada real + Poza Esmeralda + Río con rápidos/rocas + Lago cristalino con peces
+      const rio = crearCamino(esc, {
+        tipo: 'rio', ancho: 7.2, nombre: 'Río de los Rápidos',
+        puntos: [
+          { x: 25, z: 0 }, { x: 23, z: 18 }, { x: 21, z: 34 },
+          { x: 25, z: 54 }, { x: 18, z: 82 }, { x: 24, z: 118 }
+        ]
+      });
+      ajustarTerrenoACamino(esc, rio);
+
+      const poza = crearElemento(esc, 'lago', 25, 0, { nombre: 'Poza de la Cascada', radio: 12.5, nivel: -0.35, color: '#247c8a', semilla: 19 });
+      excavarLago(esc, poza);
+
+      const lagoEste = crearElemento(esc, 'lago', 46, 22, { nombre: 'Lago Cristalino', radio: 12.0, nivel: -0.30, color: '#1f7a88', semilla: 27 });
+      excavarLago(esc, lagoEste);
+
+      const casc = crearElemento(esc, 'cascada', 25, -10, {
+        nombre: 'Cascada de los Rápidos', ancho: 7.4, alto: 24, salto: 4.5,
+        color: '#2c8290', estiloAgua: 'turquesa', aguaPolyHaven: '',
+        rocas: true, rocaModo: 'montana', piedra: 'auto', rocaPolyHaven: '',
+        cantidadRocas: 22, tamMinRocas: 0.7, tamMaxRocas: 3.0, distribucionRocas: 'natural', dispersionRocas: 1.05,
+        bruma: 0.92, poza: true, lava: false, semilla: 33
+      });
+      casc.rotY = 4;
+
+      // 4) Calzadas empedradas y senderos conectando todas las áreas
+      const sendaNorte = crearCamino(esc, {
+        tipo: 'adoquin', ancho: 4.0, nombre: 'Calzada del Valle',
+        puntos: [
+          { x: 0, z: 62 }, { x: 0, z: 48 }, { x: 0, z: 26 }, { x: 0, z: 8 }, { x: 0, z: -7 }
+        ]
+      });
+      ajustarTerrenoACamino(esc, sendaNorte, { margen: 4.5 });
+
+      const sendaEste = crearCamino(esc, {
+        tipo: 'tierra', ancho: 3.4, nombre: 'Camino del Puente y Ruinas',
+        puntos: [
+          { x: 4, z: 34 }, { x: 14, z: 33 }, { x: 28, z: 31 }, { x: 36, z: 20 }
+        ]
+      });
+      ajustarTerrenoACamino(esc, sendaEste, { margen: 3.5 });
+
+      // Puente colgante transitable cruzando el río de los rápidos
+      const puente = crearElemento(esc, 'puente_colgante', 21.2, 32.5, {
+        nombre: 'Puente Colgante del Río', estilo: 'cuerda', largo: 13.5, ancho: 3.2,
+        comba: 0.65, alturaTorres: 3.8, barandillas: true, antorchas: true, semilla: 15
+      });
+      puente.rotY = 95;
+
+      // 5) PLAN 3 — Elementos interactivos y monumentales:
+      // 5a) Par de Portales Mágicos enlazados (canal 'santuario'): teletransporte instantáneo con [E]
+      const portalA = crearElemento(esc, 'portal_magico', -11, 45, {
+        nombre: 'Portal de la Plaza', estilo: 'arcano', color: '#46c8ff',
+        ancho: 3.6, alto: 5.4, canal: 'santuario', piedraPolyHaven: 'stone_wall', luz: true, semilla: 11
+      });
+      portalA.rotY = 26;
+
+      const portalB = crearElemento(esc, 'portal_magico', 34, 18, {
+        nombre: 'Portal del Lago y Ruinas', estilo: 'feerico', color: '#4cffb8',
+        ancho: 3.6, alto: 5.4, canal: 'santuario', piedraPolyHaven: 'mossy_rock', luz: true, semilla: 22
+      });
+      portalB.rotY = -130;
+
+      // 5b) Cofres del Tesoro interactivos (abrir con [E])
+      crearElemento(esc, 'cofre_tesoro', 11.2, 46.2, {
+        nombre: 'Cofre del Campamento', estilo: 'real', tam: 1.2, botin: 'oro', abierto: false, luz: true, semilla: 7
+      }).rotY = -32;
+      crearElemento(esc, 'cofre_tesoro', 38.0, 7.2, {
+        nombre: 'Arca de la Torre Vigía', estilo: 'enano', tam: 1.2, botin: 'gemas', abierto: false, luz: true, semilla: 14
+      }).rotY = -18;
+      crearElemento(esc, 'cofre_tesoro', -7.2, -4.5, {
+        nombre: 'Reliquia del Umbral', estilo: 'pirata', tam: 1.15, botin: 'reliquia', abierto: false, luz: true, semilla: 21
+      }).rotY = 24;
+
+      // 5c) Monolitos, Fuente Antigua, Estatua Guardián y Círculo de Menhires (bendición con [E])
+      crearElemento(esc, 'monolito', 0, 38, {
+        nombre: 'Fuente de la Plaza Florida', estilo: 'fuente_antigua', tam: 1.15,
+        colorRunas: '#56e6ff', piedraPolyHaven: 'stone_wall', musgo: 0.4, luz: false, semilla: 3
+      });
+      crearElemento(esc, 'monolito', -14, 34, {
+        nombre: 'Obelisco de las Runas', estilo: 'obelisco_runico', tam: 1.2,
+        colorRunas: '#4ae6ff', piedraPolyHaven: 'stone_wall', musgo: 0.6, luz: true, semilla: 9
+      }).rotY = 18;
+      crearElemento(esc, 'monolito', 7.2, 12, {
+        nombre: 'Guardián de la Calzada', estilo: 'estatua_guardian', tam: 1.35,
+        colorRunas: '#62e0ff', piedraPolyHaven: 'medieval_blocks_05', musgo: 0.85, luz: false, semilla: 13
+      }).rotY = -35;
+      crearElemento(esc, 'monolito', -29, 48, {
+        nombre: 'Círculo de los Druidas', estilo: 'menhir_circulo', tam: 1.15,
+        colorRunas: '#66ffaa', piedraPolyHaven: 'mossy_rock', musgo: 1.0, luz: true, semilla: 18
+      });
+
+      // 5d) Molino de viento medieval en la colina este + Noria de agua girando junto al río
+      crearElemento(esc, 'molino', 45, 52, {
+        nombre: 'Molino de la Colina', estilo: 'viento', alto: 13.5, radioAspas: 5.8,
+        velocidad: 1.0, piedraPolyHaven: 'medieval_blocks_05', semilla: 25
+      }).rotY = -48;
+      crearElemento(esc, 'molino', 18.2, 46, {
+        nombre: 'Noria del Río', estilo: 'noria', alto: 7.5, radioAspas: 5.4,
+        velocidad: 1.05, piedraPolyHaven: 'rustic_stone_wall_02', semilla: 31
+      }).rotY = 12;
+
+      // 6) Campamento, Cristales luminosos y Arco natural de roca
+      crearElemento(esc, 'hoguera', 8.5, 45, {
+        nombre: 'Hoguera del Explorador', estilo: 'campamento', tam: 1.15, caldero: true, asientos: true, intensidad: 1.15, semilla: 8
+      }).rotY = -22;
+      crearElemento(esc, 'cristal_magico', -8.8, -2.5, {
+        nombre: 'Cristales del Umbral', color: 'turquesa', tam: 1.7, cantidad: 9, brillo: 1.7, luz: true, alcance: 22, semilla: 5
+      });
+      crearElemento(esc, 'cristal_magico', -15.5, 42.0, {
+        nombre: 'Amatistas del Portal', color: 'amatista', tam: 1.45, cantidad: 8, brillo: 1.6, luz: false, semilla: 16
+      });
+      crearElemento(esc, 'arco_roca', 0, 20, {
+        nombre: 'Arco Natural del Valle', vano: 18, alto: 10.2, grosor: 4.8, espesor: 2.5,
+        piedra: 'granito', musgo: true, semilla: 4
+      }).rotY = 0;
+
+      // 7) PLAN 2 — Ruinas PBR con musgo e hiedra + Zona Volcánica Oeste + Fauna ambiental
+      crearElemento(esc, 'ruina', -19, 22, {
+        nombre: 'Arco Roto Musgoso', estilo: 'arco_roto', ancho: 11.5, alto: 8.8,
+        piedraPolyHaven: 'medieval_blocks_05', musgo: 1.15, hiedra: true, escombros: true, semilla: 41
+      }).rotY = 38;
+      crearElemento(esc, 'ruina', 38, 8, {
+        nombre: 'Torre Vigía en Ruinas', estilo: 'torre_vigia', ancho: 11.5, alto: 12.0,
+        piedraPolyHaven: 'medieval_blocks_05', musgo: 1.0, hiedra: true, escombros: true, semilla: 42
+      }).rotY = -28;
+
+      // Zona volcánica oeste: grieta de lava, fumarola sulfurosa y cráter burbujeante
+      crearElemento(esc, 'fumarola_lava', -38, 12, {
+        nombre: 'Grieta de Magma', estilo: 'grieta_lava', largo: 14, ancho: 2.8,
+        intensidad: 1.45, humo: true, cenizas: true, luz: true, semilla: 51
+      }).rotY = 28;
+      crearElemento(esc, 'fumarola_lava', -46, 22, {
+        nombre: 'Fumarola Sulfurosa', estilo: 'fumarola', largo: 8.5, ancho: 2.6,
+        intensidad: 1.25, humo: true, cenizas: true, luz: false, semilla: 52
+      });
+      crearElemento(esc, 'fumarola_lava', -48, 3, {
+        nombre: 'Cráter Volcánico', estilo: 'crater_lava', largo: 12, ancho: 4.5,
+        intensidad: 1.55, humo: true, cenizas: true, luz: true, semilla: 53
+      });
+
+      // Fauna ambiental ligera (4 especies activas en sus hábitats naturales)
+      crearElemento(esc, 'fauna', 4, 22, { nombre: 'Bandada del Valle', especie: 'pajaros', cantidad: 14, radio: 42, altura: 26, velocidad: 0.95, semilla: 61 });
+      crearElemento(esc, 'fauna', 0, -7, { nombre: 'Murciélagos de la Gruta', especie: 'murcielagos', cantidad: 12, radio: 11, altura: 5.5, velocidad: 1.0, semilla: 62 });
+      crearElemento(esc, 'fauna', 9, 36, { nombre: 'Luciérnagas de la Pradera', especie: 'luciernagas', cantidad: 22, radio: 18, altura: 2.8, velocidad: 0.85, semilla: 63 });
+      crearElemento(esc, 'fauna', 46, 22, { nombre: 'Peces del Lago Cristalino', especie: 'peces', cantidad: 16, radio: 9.5, altura: 0.9, velocidad: 0.95, semilla: 64 });
+
+      // 8) Praderas floridas tupidas: pintar manchas ricas de flores silvestres por todo el valle
+      const jardinesFlores = [
+        { x: -6, z: 54, r: 10 }, { x: 8, z: 54, r: 10 }, { x: -16, z: 48, r: 12 },
+        { x: -28, z: 48, r: 13 }, { x: -10, z: 32, r: 11 }, { x: 10, z: 26, r: 11 },
+        { x: 14, z: 42, r: 9 },  { x: 32, z: 44, r: 13 }, { x: 38, z: 36, r: 12 },
+        { x: -8, z: 12, r: 10 }, { x: 12, z: 12, r: 10 }, { x: -22, z: 36, r: 11 },
+        { x: 32, z: 58, r: 13 }, { x: -14, z: 66, r: 14 }
+      ];
+      for (const jf of jardinesFlores) {
+        pintarVegetacion(esc, { x: jf.x, z: jf.z, radio: jf.r, tipo: 'flores', densidad: 0.92 });
+      }
+
+      // 8b) Paseo botánico EZ-Tree con texturas reales PBR 1K y floración (todas las especies representadas con variación orgánica)
+      crearElemento(esc, 'arbol', -10.5, 53.0, { nombre: 'Cerezo de la Plaza Oeste', especie: 'cerezo', alto: 11.2, semilla: 101, variacion: 0.75 }).rotY = 35;
+      crearElemento(esc, 'arbol', 12.0, 52.5, { nombre: 'Cerezo de la Plaza Este', especie: 'cerezo', alto: 10.6, semilla: 202, variacion: 0.75 }).rotY = 148;
+      crearElemento(esc, 'arbol', -17.5, 39.5, { nombre: 'Almendro del Obelisco', especie: 'almendro', alto: 9.4, semilla: 303, variacion: 0.75 }).rotY = 72;
+      crearElemento(esc, 'arbol', 31.5, 29.0, { nombre: 'Cerezo del Lago Cristalino', especie: 'cerezo', alto: 12.0, semilla: 404, variacion: 0.75 }).rotY = 210;
+      crearElemento(esc, 'arbol', 36.5, 42.0, { nombre: 'Almendro del Molino', especie: 'almendro', alto: 9.8, semilla: 505, variacion: 0.75 }).rotY = 18;
+      // Nuevas especies con texturas reales PBR 1K (corteza y hojas reales CC0)
+      crearElemento(esc, 'arbol', -22.5, 57.5, { nombre: 'Roble Monumental de la Plaza', especie: 'roble_real', alto: 16.8, semilla: 611, variacion: 0.8 }).rotY = 42;
+      crearElemento(esc, 'arbol', 22.0, 61.5, { nombre: 'Abedul Blanco del Prado', especie: 'abedul_real', alto: 15.0, semilla: 712, variacion: 0.8 }).rotY = 115;
+      crearElemento(esc, 'arbol', 26.5, 58.0, { nombre: 'Abedul Joven', especie: 'abedul_real', alto: 13.4, semilla: 719, variacion: 0.85 }).rotY = -64;
+      crearElemento(esc, 'arbol', 35.5, 20.5, { nombre: 'Sauce Llorón del Lago', especie: 'sauce_lloron', alto: 13.6, semilla: 813, variacion: 0.8 }).rotY = 24;
+      crearElemento(esc, 'arbol', 17.2, 4.5, { nombre: 'Sauce de la Cascada', especie: 'sauce_lloron', alto: 12.8, semilla: 817, variacion: 0.8 }).rotY = 165;
+      crearElemento(esc, 'arbol', -23.5, 29.5, { nombre: 'Arce Rojo de las Ruinas', especie: 'arce_rojo', alto: 11.8, semilla: 914, variacion: 0.85 }).rotY = -48;
+      crearElemento(esc, 'arbol', 41.5, 56.5, { nombre: 'Olivo Centenario del Molino', especie: 'olivo', alto: 8.2, semilla: 1015, variacion: 0.85 }).rotY = 88;
+      crearElemento(esc, 'arbol', 50.5, 46.5, { nombre: 'Ciprés de la Colina Norte', especie: 'cipres', alto: 16.2, semilla: 1116, variacion: 0.7 }).rotY = 12;
+      crearElemento(esc, 'arbol', 53.0, 52.5, { nombre: 'Ciprés de la Colina Sur', especie: 'cipres', alto: 14.8, semilla: 1122, variacion: 0.7 }).rotY = 128;
+
+      crearElemento(esc, 'bosque', -36, 72, { nombre: 'Jardín de Cerezos en Flor', radio: 24, densidad: 5.5, especie: 'cerezo', tamano: 0.95, sotobosque: 'flores', variacion: 0.85, semilla: 88 });
+      crearElemento(esc, 'bosque', 56, 68, { nombre: 'Almendral de la Colina', radio: 24, densidad: 5.2, especie: 'almendro', tamano: 0.96, sotobosque: 'flores', variacion: 0.85, semilla: 94 });
+
+      // 9) Bosques y rocas enmarcando el horizonte sin obstruir ninguna vista clave
+      crearElemento(esc, 'bosque', -56, 66, { nombre: 'Robledal Monumental del Oeste', radio: 34, densidad: 5.4, especie: 'roble_real', sotobosque: 'natural', variacion: 0.85, semilla: 12 });
+      crearElemento(esc, 'bosque', 74, 38, { nombre: 'Pinar del Molino', radio: 36, densidad: 5.8, especie: 'pino_pinonero', sotobosque: 'natural', variacion: 0.75 });
+      crearElemento(esc, 'bosque', -18, 96, { nombre: 'Bosque de Abedules Sur', radio: 36, densidad: 5.2, especie: 'abedul_real', sotobosque: 'natural', variacion: 0.85, semilla: 29 });
+      crearElemento(esc, 'bosque', 46, -44, { nombre: 'Cumbres del Norte', radio: 34, densidad: 4.5, especie: 'pinsapo', sotobosque: 'natural', variacion: 0.75 });
+      crearElemento(esc, 'rocas', 15, 4, { nombre: 'Riscos de la Cascada', radio: 9, cantidad: 12, tam: 2.0, piedra: 'musgo', forma: 'bloque' });
+      crearElemento(esc, 'rocas', -32, 4, { nombre: 'Basaltos Volcánicos', radio: 11, cantidad: 14, tam: 2.3, piedra: 'basalto', forma: 'risco' });
+
+      // 10) Punto de inicio mirando al norte hacia la fuente, el arco, la cueva, el portal, el campamento y el molino
+      const ini = crearElemento(esc, 'inicio', 0, 56, { nombre: 'Plaza del Explorador' });
+      ini.rotY = 180;
+    } });
 
   registrarPlantilla({ id: 'gruta_santuario', nombre: 'Gruta de las 4 Bóvedas', icono: '🕳',
     desc: 'Montaña perforada con una gran caverna de 4 bóvedas (baldosas, agua, mármol y paredes Poly Haven), cascada real con poza, arco natural de roca, río con juncos y túnel secundario.',
@@ -5570,11 +6291,11 @@
   ];
 
   const API = {
-    FORMATO, VERSION, RPG_BASE, CLIMAS, nivelPlataformas, decorarMundo, comprobarNivelPlataformas, estadoPeligro, comprobarPeligros, CLASES_PELIGRO, saltosPlataformas, rutaJuegoPlataformas, saltoCabe, requiereSalto, HABILIDADES, HABILIDADES_MUNDO, SALTO, BIOMAS_PLATAFORMAS, PALETAS_PLATAFORMAS, MATERIALES, MATERIAL_PIEDRA, ROCAS_PARED, piedraPared, riscosEnLaderas, perfilEscalones, BIOMAS, TIPOS, GRUPOS, PLANTILLAS, TIPOS_TERRENO, TIPOS_CAMINO, ESPECIES, ESTILOS_PUEBLO, ARBOLES_GLB, MEZCLA_BIOMA, registrarArbolGlb,
+    FORMATO, VERSION, RPG_BASE, CLIMAS, nivelPlataformas, decorarMundo, comprobarNivelPlataformas, estadoPeligro, comprobarPeligros, CLASES_PELIGRO, saltosPlataformas, rutaJuegoPlataformas, saltoCabe, requiereSalto, HABILIDADES, HABILIDADES_MUNDO, SALTO, BIOMAS_PLATAFORMAS, PALETAS_PLATAFORMAS, MATERIALES, MATERIAL_PIEDRA, ROCAS_PARED, piedraPared, riscosEnLaderas, perfilEscalones, BIOMAS, TIPOS, GRUPOS, PLANTILLAS, TIPOS_TERRENO, TIPOS_CAMINO, ESPECIES, ESTILOS_PUEBLO, CASAS_PUEBLO, ARBOLES_GLB, ARBOLES_EZ, MEZCLA_BIOMA, registrarArbolGlb,
     mulberry32, crearAzar, crearRuido, hashTexto, clamp, lerp,
     registrarTipo, registrarPlantilla, leerRuta, escribirRuta, cfgPuebloPorDefecto, radioPueblo,
     crearVacio, crear, generarTerreno, paso, idx, xDe, aRejilla, dentro, alturaEn, sueloEn, pendienteIdx, rangoAlturas, rangoCache, olvidarRango,
-    materialAuto, materialEn, esculpir, pintar, allanarArea, caida,
+    materialAuto, materialEn, esculpir, pintar, allanarArea, adaptarTerrenoPueblo, caida,
     PRADERA, VEG_NADA, codVegetacion, decodVegetacion, vegetacionEn, pintarVegetacion,
     TIPOS_BARRERA, LADOS, largoCamino, enTramo, superficieEn, proyectarEnCamino, caminoEn,
     crearCamino, muestrearCamino, rasante, ajustarTerrenoACamino, materialCamino, distanciaACamino,

@@ -28,7 +28,8 @@
         removedStreets: new Set(), movedStreets: new Map(), addedStreets: new Map(),
         removedWalls: new Set(), gates: new Set(), addedLamps: [], removedLamps: new Set(),
         removedTrees: new Set(), addedTrees: [], removedFences: new Set(), addedFences: [],
-        removedRocks: new Set(), addedRocks: [], removedHedges: new Set(), addedHedges: []
+        removedRocks: new Set(), addedRocks: [], removedHedges: new Set(), addedHedges: [],
+        removedSpecials: new Set(), removedStalls: new Set(), removedDecor: new Set()
       };
     }
 
@@ -1587,6 +1588,18 @@
     const matSignWood = new THREE.MeshStandardMaterial({ color: '#5c3a1e', roughness: 0.85 });
     const matBanner = new THREE.MeshStandardMaterial({ color: styleObj.roofHex || '#b91c1c', roughness: 0.72 });
     const matTerracotta = new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.86, metalness: 0.05 });
+    const getRelieve = () => (typeof window !== 'undefined' && window.PBRRelieve) ? window.PBRRelieve : null;
+    {
+      const R = getRelieve();
+      if (R) {
+        const mrMet = R.microRelieve(THREE, 'metal');
+        if (mrMet) { matIron.normalMap = mrMet.normalMap; matIron.normalScale = new THREE.Vector2(0.45, 0.45); }
+        const mrRoc = R.microRelieve(THREE, 'piedra');
+        if (mrRoc) { matRock.normalMap = mrRoc.normalMap; matRock.normalScale = new THREE.Vector2(1.15, 1.15); matRock.roughnessMap = mrRoc.roughnessMap; matRock.roughness = 1.0; }
+        const mrTer = R.microRelieve(THREE, 'terracota');
+        if (mrTer) { matTerracotta.normalMap = mrTer.normalMap; matTerracotta.normalScale = new THREE.Vector2(0.75, 0.75); matTerracotta.roughnessMap = mrTer.roughnessMap; matTerracotta.roughness = 1.0; }
+      }
+    }
     const STREET_TEXTURES = [
       { id: 't01', label: 'Adoquín Río (T-01)', path: 'assets/texturas/suelo/t01.jpg' },
       { id: 't02', label: 'Loseta Cuadrada (T-02)', path: 'assets/texturas/suelo/t02.jpg' },
@@ -1646,6 +1659,8 @@
         polygonOffsetUnits: -4
       } : {});
       const m = new MatCallePbr(matOpts);
+      const Rst = getRelieve();
+      if (Rst && tex) Rst.aplicarRelieveFoto(THREE, m, tex, { fuerza: 3.8, escala: 1.35, rugMin: 0.48, rugMax: 0.92, env: 1.0 });
       if (alphaBorde) {
         m.userData = Object.assign(m.userData || {}, { alphaBorde: true, texId });
         m.customProgramCacheKey = () => 'calle-urbana-borde-' + texId;
@@ -1704,6 +1719,8 @@
         roughness: 0.90,
         metalness: 0.02
       });
+      const Rhe = getRelieve();
+      if (Rhe && tex) Rhe.aplicarRelieveFoto(THREE, m, tex, { fuerza: 3.0, escala: 1.1, rugMin: 0.72, rugMax: 0.96, env: 0.85 });
       hedgeMatCache.set(texId, m);
       return m;
     };
@@ -1738,6 +1755,8 @@
         roughness: texId === 't05' ? 0.56 : 0.78,
         metalness: texId === 't05' ? 0.25 : 0.08
       });
+      const Rrf = getRelieve();
+      if (Rrf && tex) Rrf.aplicarRelieveFoto(THREE, m, tex, { fuerza: 3.5, escala: 1.28, rugMin: texId === 't05' ? 0.34 : 0.46, rugMax: texId === 't05' ? 0.74 : 0.86, env: 1.05 });
       // En tejados de colores (azul L2, turquesa élfico, rojo comercio…), desatura suavemente la base
       // cuando vColor tiene color vivo para que las tejas reales tomen el tono sin quedar apagadas.
       if (!staticTintHex && THREE.ShaderChunk) {
@@ -1785,6 +1804,8 @@
         roughness: 0.85,
         metalness: 0.06
       });
+      const Rsn = getRelieve();
+      if (Rsn && tex) Rsn.aplicarRelieveFoto(THREE, m, tex, { fuerza: 3.7, escala: 1.28, rugMin: 0.56, rugMax: 0.95, env: 0.98 });
       stoneMatCache.set(id, m);
       return m;
     };
@@ -1797,6 +1818,349 @@
       if (texId && texId !== 'atlas') return getStreetMaterialById(texId, { alphaBorde: false });
       const seed = Math.abs(Math.floor((cfg && cfg.seed) || 1));
       return getStreetMaterialById(STREET_TEXTURES[seed % STREET_TEXTURES.length].id, { alphaBorde: false });
+    };
+
+    // --- MATERIALES PBR FOTOGRÁFICOS PARA PLAZA, FUENTES Y EDIFICIOS GRANDES (integrados con el visor actual) ---
+    const extraTexCache = new Map();
+    const extraMatCache = new Map();
+    const getExtraPhotoTex = (relPath, isLinear = false) => {
+      const clave = relPath + (isLinear ? '|lin' : '|srgb');
+      if (extraTexCache.has(clave)) return extraTexCache.get(clave);
+      let tex = null;
+      if (typeof THREE !== 'undefined' && THREE.TextureLoader) {
+        tex = new THREE.TextureLoader().load(rutaMundos(relPath), t => { t.needsUpdate = true; });
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 8;
+        if (!isLinear && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+        if (isLinear && THREE.NoColorSpace) tex.colorSpace = THREE.NoColorSpace;
+        extraTexCache.set(clave, tex);
+      }
+      return tex;
+    };
+    const STYLE_ARCH_TEX = {
+      andaluz:    { wall: 'assets/texturas/piedra/t07.jpg', wallTint: '#fbf8f0', stone: 't04', trim: 't09', dark: 't08', wood: 't05', woodAlt: 't01', plaza: 't02', plazaTint: '#e8e0d2', fountain: 't09' },
+      l2_fantasy: { wall: 'assets/texturas/piedra/t07.jpg', wallTint: '#f2f0e9', stone: 't02', trim: 't09', dark: 't06', wood: 't05', woodAlt: 't01', plaza: 't09', plazaTint: '#dde2e8', fountain: 't09' },
+      european:   { wall: 'assets/texturas/piedra/t07.jpg', wallTint: '#efe5d0', stone: 't01', trim: 't02', dark: 't06', wood: 't05', woodAlt: 't01', plaza: 't02', plazaTint: '#d8d2c6', fountain: 't02' },
+      frontier:   { wall: 'assets/texturas/madera/t01.jpg', wallTint: '#d8c5ae', stone: 't01', trim: 't04', dark: 't06', wood: 't08', woodAlt: 't01', plaza: 't08', plazaTint: '#d6cbb8', fountain: 't01' },
+      elven:      { wall: 'assets/texturas/piedra/t09.jpg', wallTint: '#f2faf7', stone: 't02', trim: 't09', dark: 't08', wood: 't06', woodAlt: 't07', plaza: 't09', plazaTint: '#e2efec', fountain: 't09' },
+      dwarven:    { wall: 'assets/texturas/piedra/t06.jpg', wallTint: '#cfd6de', stone: 't08', trim: 't06', dark: 't03', wood: 't05', woodAlt: 't10', plaza: 't09', plazaTint: '#adb8c4', fountain: 't08' },
+      fortified:  { wall: 'assets/texturas/piedra/t06.jpg', wallTint: '#d8dde3', stone: 't01', trim: 't08', dark: 't06', wood: 't05', woodAlt: 't01', plaza: 't02', plazaTint: '#c4c9cf', fountain: 't08' },
+      trade:      { wall: 'assets/texturas/piedra/t07.jpg', wallTint: '#f5ead6', stone: 't10', trim: 't04', dark: 't01', wood: 't01', woodAlt: 't06', plaza: 't02', plazaTint: '#e5dac7', fountain: 't04' }
+    };
+    const archCfg = STYLE_ARCH_TEX[styleKey] || STYLE_ARCH_TEX.european;
+    const getWoodMaterialById = (texId, tintHex = '#ffffff') => {
+      const id = texId || archCfg.wood || 't05';
+      const key = 'wood:' + id + ':' + tintHex;
+      if (extraMatCache.has(key)) return extraMatCache.get(key);
+      const tex = getExtraPhotoTex('assets/texturas/madera/' + id + '.jpg', false);
+      const m = new THREE.MeshStandardMaterial({
+        map: tex || null, bumpMap: tex || null, bumpScale: 0.08,
+        color: tintHex, roughness: 0.82, metalness: 0.04
+      });
+      const Rw = getRelieve();
+      if (Rw && tex) Rw.aplicarRelieveFoto(THREE, m, tex, { fuerza: 2.9, escala: 1.05, rugMin: 0.56, rugMax: 0.92, env: 0.95 });
+      extraMatCache.set(key, m);
+      return m;
+    };
+    const getArchWallMaterial = () => {
+      const key = 'archWall:' + styleKey;
+      if (extraMatCache.has(key)) return extraMatCache.get(key);
+      const tex = getExtraPhotoTex(archCfg.wall, false);
+      const m = new THREE.MeshStandardMaterial({
+        map: tex || null, bumpMap: tex || null, bumpScale: 0.06,
+        color: archCfg.wallTint || '#f4efe6', roughness: 0.86, metalness: 0.02
+      });
+      const Ra = getRelieve();
+      if (Ra && tex) Ra.aplicarRelieveFoto(THREE, m, tex, { fuerza: 2.0, escala: 0.78, rugMin: 0.74, rugMax: 0.96, env: 0.90 });
+      extraMatCache.set(key, m);
+      return m;
+    };
+    const getArchStoneMaterial = (role = 'stone') => {
+      const texId = archCfg[role] || archCfg.stone || 't02';
+      const key = 'archStone:' + role + ':' + texId;
+      if (extraMatCache.has(key)) return extraMatCache.get(key);
+      const tex = getExtraPhotoTex('assets/texturas/piedra/' + texId + '.jpg', false);
+      const isWet = role === 'wet';
+      const m = new THREE.MeshStandardMaterial({
+        map: tex || null, bumpMap: tex || null, bumpScale: isWet ? 0.09 : 0.11,
+        color: isWet ? '#627379' : (role === 'dark' ? '#b8bec5' : '#ece8e0'),
+        roughness: isWet ? 0.24 : 0.84,
+        metalness: isWet ? 0.12 : 0.04
+      });
+      const Rs = getRelieve();
+      if (Rs && tex) {
+        Rs.aplicarRelieveFoto(THREE, m, tex, {
+          fuerza: 3.7, escala: isWet ? 1.05 : 1.28,
+          rugMin: isWet ? 0.16 : 0.54, rugMax: isWet ? 0.44 : 0.94,
+          env: isWet ? 1.25 : 0.98
+        });
+      }
+      extraMatCache.set(key, m);
+      return m;
+    };
+    const matBronze = new THREE.MeshStandardMaterial({ color: '#7a5d3b', roughness: 0.34, metalness: 0.82 });
+    {
+      const Rb = getRelieve();
+      if (Rb) {
+        const mrB = Rb.microRelieve(THREE, 'metal');
+        if (mrB) { matBronze.normalMap = mrB.normalMap; matBronze.normalScale = new THREE.Vector2(0.4, 0.4); }
+      }
+    }
+    const matWarmWindow = new THREE.MeshStandardMaterial({
+      map: leadedGlassTex, bumpMap: leadedGlassTex, bumpScale: 0.02,
+      color: '#ffe8b6', emissive: '#ffad42', emissiveIntensity: 0.65,
+      roughness: 0.16, metalness: 0.35
+    });
+    const matForgeEmber = new THREE.MeshStandardMaterial({
+      color: '#ff8a2a', emissive: '#ff4500', emissiveIntensity: 2.6,
+      roughness: 0.55, metalness: 0.05
+    });
+    const matRoseGlass = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#1e2430'; ctx.fillRect(0, 0, 256, 256);
+      const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 120);
+      g.addColorStop(0.0, '#fef08a'); g.addColorStop(0.32, '#f59e0b');
+      g.addColorStop(0.62, styleObj.roofHex || '#1d4ed8'); g.addColorStop(0.88, '#7c2d12'); g.addColorStop(1.0, '#1e293b');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(128, 128, 120, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1e2430'; ctx.lineWidth = 7;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(128 + Math.cos(a) * 120, 128 + Math.sin(a) * 120); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(128, 128, 46, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(128, 128, 86, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(128, 128, 118, 0, Math.PI * 2); ctx.stroke();
+      const t = new THREE.CanvasTexture(c);
+      if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+      extraTexCache.set('roseGlass', t);
+      return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffcf7a', emissiveIntensity: 0.72, roughness: 0.18, metalness: 0.28 });
+    })();
+    const matClockFace = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#f5eedc'; ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = '#3c2e1f'; ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.arc(128, 128, 116, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(128, 128, 98, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        const r0 = i % 3 === 0 ? 78 : 86;
+        ctx.lineWidth = i % 3 === 0 ? 7 : 4;
+        ctx.beginPath(); ctx.moveTo(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0);
+        ctx.lineTo(128 + Math.cos(a) * 102, 128 + Math.sin(a) * 102); ctx.stroke();
+      }
+      ctx.strokeStyle = '#1c1917'; ctx.lineCap = 'round';
+      ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(128 + 44, 128 - 32); ctx.stroke();
+      ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(128 - 14, 128 - 72); ctx.stroke();
+      ctx.fillStyle = '#7a5d3b'; ctx.beginPath(); ctx.arc(128, 128, 10, 0, Math.PI * 2); ctx.fill();
+      const t = new THREE.CanvasTexture(c);
+      if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+      extraTexCache.set('clockFace', t);
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.45, metalness: 0.12 });
+    })();
+
+    // Textura suave de gota / espuma para salpicaduras de fuente
+    const dropletTex = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+      g.addColorStop(0.45, 'rgba(224,247,255,0.78)');
+      g.addColorStop(1.0, 'rgba(180,232,250,0.0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+      extraTexCache.set('droplet', t);
+      return t;
+    })();
+
+    // Material PBR fotográfico para la plaza central (integrado con el diseño del visor, sin estrella plana)
+    const getStylePlazaMaterial = (cfg) => {
+      const selStreet = cfg && cfg.streetTexture && cfg.streetTexture !== 'auto' && cfg.streetTexture !== 'atlas' ? cfg.streetTexture : null;
+      const texId = selStreet || archCfg.plaza || 't02';
+      const key = 'plazaPbr:' + styleKey + ':' + texId;
+      if (extraMatCache.has(key)) return extraMatCache.get(key);
+      const tex = getExtraPhotoTex('assets/texturas/suelo/' + texId + '.jpg', false);
+      const trimTex = getExtraPhotoTex('assets/texturas/piedra/' + (archCfg.trim || 't09') + '.jpg', false);
+      const MatPlazaCtor = THREE.MeshPhysicalMaterial || THREE.MeshStandardMaterial;
+      const m = new MatPlazaCtor(Object.assign({
+        map: tex || null,
+        bumpMap: tex || null,
+        bumpScale: 0.16,
+        color: archCfg.plazaTint || '#e4ddd0',
+        roughness: 0.80,
+        metalness: 0.04,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2
+      }, THREE.MeshPhysicalMaterial ? { clearcoat: 0.08, clearcoatRoughness: 0.42 } : {}));
+      const Rpl = getRelieve();
+      if (Rpl && tex) Rpl.aplicarRelieveFoto(THREE, m, tex, { fuerza: 3.8, escala: 1.35, rugMin: 0.48, rugMax: 0.90, env: 1.02 });
+      if (THREE.ShaderChunk) {
+        m.customProgramCacheKey = () => 'plaza-pbr-v2-' + styleKey + '-' + texId;
+        m.onBeforeCompile = shader => {
+          shader.uniforms.tPlazaTrim = { value: trimTex || tex || waterDetTex };
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec2 vPlazaLocal;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlazaLocal = position.xz;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying vec2 vPlazaLocal;\nuniform sampler2D tPlazaTrim;')
+            .replace('#include <color_fragment>', `#include <color_fragment>
+              {
+                float rP = length(vPlazaLocal);
+                float angP = atan(vPlazaLocal.y, vPlazaLocal.x);
+                vec3 trimCol = texture2D(tPlazaTrim, vPlazaLocal * 0.34).rgb * vec3(1.06, 1.03, 0.98);
+                // Anillos arquitectónicos de piedra labrada en torno a la fuente, paseo intermedio y perímetro
+                float rFuente = smoothstep(4.55, 4.72, rP) * (1.0 - smoothstep(5.55, 5.72, rP));
+                float rPaseo  = smoothstep(10.05, 10.18, rP) * (1.0 - smoothstep(10.65, 10.78, rP));
+                float rBorde  = smoothstep(14.35, 14.55, rP);
+                // Verdugadas radiales suaves cada 45° entre la fuente y el paseo
+                float radAng = abs(fract((angP / 6.2831853) * 8.0 + 0.5) - 0.5) * 2.0;
+                float rVerdugada = (1.0 - smoothstep(0.0, 0.24 / max(4.0, rP), radAng * 0.55)) * smoothstep(5.45, 5.75, rP) * (1.0 - smoothstep(14.1, 14.45, rP));
+                float mTrim = clamp(max(max(rFuente, rPaseo), max(rBorde, rVerdugada * 0.72)), 0.0, 1.0);
+                diffuseColor.rgb = mix(diffuseColor.rgb, trimCol, mTrim * 0.78);
+                // Juntas sutiles de despiece de losas y leve sombreado húmedo junto a la fuente
+                float junta = smoothstep(0.02, 0.0, abs(fract(rP * 0.95) - 0.5)) * 0.08;
+                float aoFuente = 1.0 - 0.16 * (1.0 - smoothstep(4.0, 6.2, rP));
+                float microVar = 0.94 + 0.12 * sin(vPlazaLocal.x * 0.42 + cos(vPlazaLocal.y * 0.37));
+                diffuseColor.rgb *= (1.0 - junta) * aoFuente * microVar;
+              }`);
+        };
+      }
+      extraMatCache.set(key, m);
+      return m;
+    };
+
+    // Material realista de agua de fuente (normales duales + ondas de impacto de 4 chorros + cáusticas + Fresnel + espuma)
+    const createFountainWaterMaterial = (impactRadius = 2.05, basinRadius = 3.25) => {
+      const key = 'fountainWater:' + impactRadius.toFixed(2) + ':' + basinRadius.toFixed(2);
+      if (extraMatCache.has(key)) return extraMatCache.get(key);
+      const MatWaterCtor = THREE.MeshPhysicalMaterial || THREE.MeshStandardMaterial;
+      const m = new MatWaterCtor(Object.assign({
+        color: '#2a8fa6',
+        roughness: 0.05,
+        metalness: 0.06,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      }, THREE.MeshPhysicalMaterial ? { clearcoat: 1.0, clearcoatRoughness: 0.04, reflectivity: 0.9 } : {}));
+      if (THREE.ShaderChunk) {
+        m.customProgramCacheKey = () => 'fountain-water-v2-' + impactRadius.toFixed(2);
+        m.onBeforeCompile = shader => {
+          shader.uniforms.uTime = waterU.uTime;
+          shader.uniforms.tNorm = { value: waterNormTex };
+          shader.uniforms.tAguaDet = { value: waterDetTex };
+          shader.uniforms.uCielo = waterU.uCielo;
+          shader.uniforms.uImpactR = { value: impactRadius };
+          shader.uniforms.uBasinR = { value: basinRadius };
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec2 vFntLocal;\nvarying vec3 vFntWorld;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFntLocal = position.xz;\nvFntWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>
+              varying vec2 vFntLocal;
+              varying vec3 vFntWorld;
+              uniform float uTime;
+              uniform sampler2D tNorm;
+              uniform sampler2D tAguaDet;
+              uniform vec3 uCielo;
+              uniform float uImpactR;
+              uniform float uBasinR;`)
+            .replace('#include <color_fragment>', `#include <color_fragment>
+              {
+                vec2 p = vFntLocal;
+                float r = length(p);
+                float rNorm = clamp(r / max(0.3, uBasinR), 0.0, 1.0);
+                // Ondas concéntricas desde la columna central y los 4 puntos de impacto de chorros
+                float wCol = sin(r * 16.0 - uTime * 5.2) * exp(-r * 0.55);
+                float ripImp = 0.0;
+                float foamImp = 0.0;
+                for (int k = 0; k < 4; k++) {
+                  float a = float(k) * 1.5707963;
+                  vec2 cImp = vec2(cos(a), sin(a)) * uImpactR;
+                  float d = length(p - cImp);
+                  ripImp += sin(d * 24.0 - uTime * 7.8) * exp(-d * 2.1);
+                  float ringA = exp(-pow((d - 0.14 - 0.06 * sin(uTime * 5.0 + float(k))), 2.0) * 28.0);
+                  float ringB = exp(-pow((d - 0.34 - 0.05 * cos(uTime * 4.2 - float(k))), 2.0) * 18.0) * 0.55;
+                  foamImp += (ringA + ringB);
+                }
+                // Normales duales animadas sobre el espejo de agua
+                vec2 n1 = texture2D(tNorm, p * 0.42 + vec2(uTime * 0.07, -uTime * 0.05)).rg * 2.0 - 1.0;
+                vec2 n2 = texture2D(tNorm, p * 0.85 + vec2(-uTime * 0.06, uTime * 0.09)).rg * 2.0 - 1.0;
+                vec2 nComb = (n1 + n2 * 0.7) * 0.5 + normalize(p + vec2(0.0001)) * (wCol * 0.18 + ripImp * 0.14);
+                // Cáusticas submarinas luminosas danzando en la pila
+                vec3 caustA = texture2D(tAguaDet, p * 0.52 + nComb * 0.09 + vec2(uTime * 0.045, uTime * 0.03)).rgb;
+                vec3 caustB = texture2D(tAguaDet, p * 0.78 - nComb * 0.07 - vec2(uTime * 0.035, -uTime * 0.05)).rgb;
+                float caust = pow(clamp(dot(caustA * caustB, vec3(0.45, 0.55, 0.45)) * 2.35, 0.0, 1.0), 1.45);
+                // Absorción por profundidad: turquesa cristalino en el borde, aguamarina profunda en el centro
+                vec3 colBorde = vec3(0.38, 0.76, 0.79);
+                vec3 colHondo = vec3(0.07, 0.33, 0.44);
+                vec3 col = mix(colHondo, colBorde, smoothstep(0.18, 0.96, rNorm));
+                col += vec3(0.16, 0.34, 0.36) * caust * (0.65 + 0.35 * (1.0 - rNorm));
+                col *= 0.94 + 0.18 * dot(nComb, vec2(0.65, 0.76));
+                // Espuma fina aireada en impactos, columna central y borde de piedra
+                float foamCol = exp(-pow(max(0.0, r - 0.55), 2.0) * 14.0) * 0.42;
+                float foamEdge = smoothstep(0.87, 0.99, rNorm) * 0.32;
+                float espuma = clamp(foamImp * 0.78 + foamCol + foamEdge, 0.0, 0.94);
+                col = mix(col, vec3(0.94, 0.98, 1.0), espuma);
+                // Reflejo Fresnel del cielo + destellos especulares del sol en crestas
+                vec3 V = normalize(cameraPosition - vFntWorld);
+                vec3 N = normalize(vec3(nComb.x * 0.28, 1.0, nComb.y * 0.28));
+                float fres = 0.06 + 0.94 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.6);
+                col = mix(col, uCielo * 1.08, clamp(fres * 0.72 * (1.0 - espuma * 0.6), 0.0, 0.82));
+                vec3 Lsun = normalize(vec3(0.45, 0.82, 0.35));
+                float spec = pow(max(dot(reflect(-Lsun, N), V), 0.0), 96.0);
+                col += vec3(1.0, 0.97, 0.90) * spec * 1.35;
+                diffuseColor.rgb = col;
+                diffuseColor.a = clamp(mix(0.86, 0.66, smoothstep(0.55, 0.98, rNorm)) + espuma * 0.28 + fres * 0.16, 0.62, 0.97);
+              }`);
+        };
+      }
+      extraMatCache.set(key, m);
+      return m;
+    };
+
+    // Material animado para chorros parabólicos volumétricos de agua cayendo
+    const createFountainStreamMaterial = () => {
+      const key = 'fountainStream';
+      if (extraMatCache.has(key)) return extraMatCache.get(key);
+      const m = new THREE.MeshStandardMaterial({
+        color: '#dcf6ff',
+        emissive: '#67c8e0',
+        emissiveIntensity: 0.22,
+        roughness: 0.08,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      if (THREE.ShaderChunk) {
+        m.customProgramCacheKey = () => 'fountain-stream-v1';
+        m.onBeforeCompile = shader => {
+          shader.uniforms.uTime = waterU.uTime;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec2 vStUv;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStUv = uv;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying vec2 vStUv;\nuniform float uTime;')
+            .replace('#include <color_fragment>', `#include <color_fragment>
+              {
+                float flowA = sin(vStUv.x * 26.0 - uTime * 15.0 + sin(vStUv.y * 12.0) * 1.4) * 0.5 + 0.5;
+                float flowB = sin(vStUv.x * 48.0 - uTime * 22.0 + vStUv.y * 18.8) * 0.5 + 0.5;
+                float streaks = smoothstep(0.28, 0.88, flowA * 0.6 + flowB * 0.4);
+                float tipFoam = smoothstep(0.58, 0.98, vStUv.x);
+                vec3 cBase = mix(vec3(0.62, 0.89, 0.96), vec3(0.96, 0.99, 1.0), clamp(streaks * 0.72 + tipFoam * 0.55, 0.0, 1.0));
+                diffuseColor.rgb = cBase;
+                diffuseColor.a = clamp(0.42 + streaks * 0.40 + tipFoam * 0.16, 0.36, 0.92) * smoothstep(0.0, 0.06, vStUv.x);
+              }`);
+        };
+      }
+      extraMatCache.set(key, m);
+      return m;
     };
     const pickHouseRoof = (h, idx) => {
       const pal = STYLE_ROOF_VARIANTS[styleKey] || STYLE_ROOF_VARIANTS.l2_fantasy;
@@ -2250,6 +2614,7 @@
         this.objects = [];
         this.colliders = [];
         this.animatedCrystals = [];
+        this.animatedFountains = [];
         this.waterMesh = null;
         this.cfg = null;
         this.riverWidth = 14.0;
@@ -2295,6 +2660,10 @@
           item.mesh.rotation.y = elapsed * 1.4 + item.phase;
           item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.5 + item.phase) * 0.35;
         }
+        for (let i = 0; i < this.animatedFountains.length; i++) {
+          const fn = this.animatedFountains[i];
+          if (typeof fn === 'function') fn(elapsed);
+        }
       }
 
       destroy() {
@@ -2318,8 +2687,8 @@
             if (c.geometry && !kitGeos.has(c.geometry) && !sharedTreeGeos.has(c.geometry) && c.geometry !== rockGeoCache && !(c.geometry.userData && (c.geometry.userData.casasGLB || c.geometry.userData.puenteGLB))) {
               c.geometry.dispose();
             }
-            if (c.isSprite && c.material) {
-              if (c.material.map) c.material.map.dispose();
+            if ((c.isSprite || c.isPoints) && c.material) {
+              if (c.material.map && c.material.map !== dropletTex) c.material.map.dispose();
               c.material.dispose();
             }
           });
@@ -2328,6 +2697,7 @@
         this._casasGLB = null; this._fichaGLB = null;
         this.colliders = [];
         this.animatedCrystals = [];
+        this.animatedFountains = [];
         this.waterMesh = null;
         this.bridgeBounds = null; this.bridgeTopAt = null;
         this.exitPaths = [];
@@ -2439,9 +2809,10 @@
         const plazaFlatten = Math.min(1.0, Math.max(0.0, (rDist - 16.0) / 18.0));
 
         let h = 0;
-        // Con terrainBase (el visor) el suelo es el del mundo, con la plaza central plana
+        // Con terrainBase (el visor/editor) el pueblo y su plaza siguen 1:1 la cota exacta del terreno del mundo
+        // para que ni el personaje ni los vehículos se hundan o floten en pendientes.
         if (this.terrainBase) {
-          h = plazaFlatten * this.terrainBase(x, z);
+          h = this.terrainBase(x, z);
         } else if (this.cfg.terrainType === 'plains') {
           h = (Math.sin(x * 0.025) * Math.cos(z * 0.025)) * reliefScale * 0.35 * plazaFlatten;
         } else if (this.cfg.terrainType === 'hills') {
@@ -2479,6 +2850,105 @@
         return Number.isFinite(h) ? h : 0;
       }
 
+      // Gradiente y pendiente local del terreno (p. ej. 0.20 = pendiente del 20%)
+      getTerrainGradient(x, z, step = 1.6) {
+        const d = step || 1.6;
+        const hx1 = this.getTerrainHeight(x + d, z);
+        const hx0 = this.getTerrainHeight(x - d, z);
+        const hz1 = this.getTerrainHeight(x, z + d);
+        const hz0 = this.getTerrainHeight(x, z - d);
+        const gx = (hx1 - hx0) / (2 * d);
+        const gz = (hz1 - hz0) / (2 * d);
+        return { gx, gz, slope: Math.hypot(gx, gz) };
+      }
+
+      getTerrainSlope(x, z, step = 1.6) {
+        return this.getTerrainGradient(x, z, step).slope;
+      }
+
+      // Si un tramo de calle sube o baja con pendiente > maxSlope (20%), inserta un rodeo lateral
+      // siguiendo la curva de nivel (serpenteo / zigzag suave) para reducir la pendiente longitudinal.
+      suavizarRutaPorPendiente(puntos, maxSlope = 0.205) {
+        if (!Array.isArray(puntos) || puntos.length < 2) return puntos;
+        const pts = puntos.map(p => ({ x: p.x, z: p.z !== undefined ? p.z : p.y }));
+        const out = [pts[0]];
+        let ladoSwitch = 1;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 2.2) { out.push(b); continue; }
+          const ha = this.getTerrainHeight(a.x, a.z);
+          const hb = this.getTerrainHeight(b.x, b.z);
+          const grade = Math.abs(hb - ha) / dist;
+          if (grade <= maxSlope) {
+            out.push(b);
+            continue;
+          }
+          // Longitud necesaria para bajar la pendiente al ~19% haciendo un rodeo lateral
+          const targetLen = Math.min(dist * 2.1, Math.abs(hb - ha) / Math.max(0.16, maxSlope * 0.94));
+          const extra = Math.sqrt(Math.max(0, (targetLen * 0.5) * (targetLen * 0.5) - (dist * 0.5) * (dist * 0.5)));
+          const amp = Math.min(Math.max(2.0, extra), Math.min(11.0, dist * 0.65));
+          const ux = dx / dist, uz = dz / dist;
+          const nx = -uz, nz = ux;
+          // Elige el lado con terreno más favorable (más suave y más próximo a la altura media)
+          const mx = (a.x + b.x) * 0.5, mz = (a.z + b.z) * 0.5;
+          const hMid = (ha + hb) * 0.5;
+          const candP = { x: mx + nx * amp, z: mz + nz * amp };
+          const candN = { x: mx - nx * amp, z: mz - nz * amp };
+          const errP = Math.abs(this.getTerrainHeight(candP.x, candP.z) - hMid) + this.getTerrainSlope(candP.x, candP.z) * 2.5;
+          const errN = Math.abs(this.getTerrainHeight(candN.x, candN.z) - hMid) + this.getTerrainSlope(candN.x, candN.z) * 2.5;
+          const sgn = Math.abs(errP - errN) < 0.25 ? ladoSwitch : (errP <= errN ? 1 : -1);
+          ladoSwitch = -sgn;
+          // Inserta curva suave en 3 subpuntos para evitar vértices bruscos
+          const pasos = dist > 14 ? 3 : 2;
+          for (let k = 1; k < pasos; k++) {
+            const t = k / pasos;
+            const arco = Math.sin(t * Math.PI) * amp * sgn;
+            out.push({ x: a.x + dx * t + nx * arco, z: a.z + dz * t + nz * arco });
+          }
+          out.push(b);
+        }
+        return out;
+      }
+
+      // Evalúa la pendiente de un solar de casa; si supera ~21%, busca un ligero rodeo lateral
+      // siguiendo la curva de nivel hacia una terraza más suave. Descarta únicamente cortados (>36%).
+      evaluarSolarPendiente(px, pz, opts = {}) {
+        const maxIdeal = opts.maxIdeal || 0.22;
+        const maxAbs = opts.maxAbs || 0.36;
+        const rad = opts.rad || 3.8;
+        const medir = (cx, cz) => {
+          const g = this.getTerrainGradient(cx, cz, 2.2);
+          const hs = [
+            this.getTerrainHeight(cx - rad, cz - rad),
+            this.getTerrainHeight(cx + rad, cz - rad),
+            this.getTerrainHeight(cx - rad, cz + rad),
+            this.getTerrainHeight(cx + rad, cz + rad)
+          ];
+          const desnivel = Math.max(...hs) - Math.min(...hs);
+          return { x: cx, z: cz, slope: g.slope, gx: g.gx, gz: g.gz, desnivel };
+        };
+        let mejor = medir(px, pz);
+        if (mejor.slope <= maxIdeal && mejor.desnivel <= 2.35) {
+          return { ok: true, x: px, z: pz, slope: mejor.slope, desnivel: mejor.desnivel };
+        }
+        // Rodeo lateral a lo largo de la curva de nivel (perpendicular al gradiente)
+        const gLen = Math.hypot(mejor.gx, mejor.gz) || 1;
+        const tx = -mejor.gz / gLen, tz = mejor.gx / gLen;
+        if (!opts.sinRodeo) {
+          const pasos = [3.2, -3.2, 5.2, -5.2];
+          for (let i = 0; i < pasos.length; i++) {
+            const nx = px + tx * pasos[i], nz = pz + tz * pasos[i];
+            if (opts.checkOk && !opts.checkOk(nx, nz)) continue;
+            const c = medir(nx, nz);
+            if (c.slope + c.desnivel * 0.08 < mejor.slope + mejor.desnivel * 0.08) mejor = c;
+          }
+        }
+        const ok = mejor.slope <= maxAbs && mejor.desnivel <= 3.65;
+        return { ok, x: mejor.x, z: mejor.z, slope: mejor.slope, desnivel: mejor.desnivel };
+      }
+
       // Casas de madera: cada una con su variante, sus maderas y su tejado reales, y su zócalo hundido;
       // las piezas se fusionan por material y textura para mantener pocas llamadas de dibujo. Requiere js/casa-madera.js.
       construirCasasMadera(maderas, HW, HD) {
@@ -2497,7 +2967,7 @@
           const parts = C.partes(THREE, {
             variante: C.variante(hash01(h.z, h.x)),
             ancho: (h.adosadas && h.anchoSlot) ? h.anchoSlot : HW * 1.2 * h.wScale, fondo: HD * 1.2 * h.dScale,
-            hundir: Math.max(0, h.y - yEsq + 0.2),
+            hundir: Math.max(0.45, h.y - yEsq + 0.55),
             semilla: Math.floor(hash * 1e6) + 1
           });
           const M = new THREE.Matrix4().compose(new THREE.Vector3(h.x, h.y, h.z),
@@ -2533,16 +3003,49 @@
         const andaluz = modoCasas === 'andaluza' || (cfg && cfg.style === 'andaluz' && (modoCasas === 'variada' || modoCasas === 'glb'));
         const modelosUnicos = andaluz ? L.ANDALUZAS : (modoCasas === 'casa_entramado' || modoCasas === 'cabana') ? [modoCasas] : undefined;
         const adosadas = !!(cfg && cfg.trazado === 'adosadas');
+        const plinthGeos = [];
         const casas = glbs.map(h => {
-          // Apoyada en la esquina más baja del solar: en una ladera el lado alto queda enterrado, nunca en el aire
+          // En ladera: la casa se apoya a cota media/calle (sin enterrar la fachada alta) y recibe un basamento
+          // de mampostería PBR hasta la esquina más baja, formando una terraza arquitectónica creíble.
           const cosR = Math.cos(h.rot), sinR = Math.sin(h.rot);
-          let y = h.y;
+          const halfW = HW * 0.64 * (h.wScale || 1);
+          const halfD = HD * 0.64 * (h.dScale || 1);
+          let yMin = h.y, yMax = h.y;
           [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
-            const lx = sx * HW * 0.6 * h.wScale, lz = sz * HD * 0.6 * h.dScale;
-            y = Math.min(y, this.getTerrainHeight(h.x + lx * cosR + lz * sinR, h.z - lx * sinR + lz * cosR));
+            const lx = sx * halfW, lz = sz * halfD;
+            const cy = this.getTerrainHeight(h.x + lx * cosR + lz * sinR, h.z - lx * sinR + lz * cosR);
+            if (cy < yMin) yMin = cy;
+            if (cy > yMax) yMax = cy;
           });
-          return { x: h.x, y: y - 0.05, z: h.z, rot: h.rot, modelo: h.modeloGLB, anchoSlot: h.anchoSlot };
+          const yDoor = this.getTerrainHeight(h.x + sinR * halfD, h.z + cosR * halfD);
+          // Cota equilibrada: sigue la puerta/centro sin hundir en exceso ni disparar la altura
+          const yCasa = Math.max(yMin + 0.04, Math.min(yMax - 0.10, (h.y + yDoor) * 0.5)) - 0.04;
+          const drop = yCasa - yMin;
+          if (drop > 0.14) {
+            const pW = (h.adosadas && h.anchoSlot) ? (h.anchoSlot + 0.2) : (halfW * 2.12);
+            const pD = halfD * 2.12;
+            const pH = drop + 0.78;
+            const g = tileBoxUV(new THREE.BoxGeometry(pW, pH, pD), 2.4);
+            const mMat = new THREE.Matrix4().compose(
+              new THREE.Vector3(h.x, yCasa - pH * 0.5 + 0.14, h.z),
+              new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.rot),
+              new THREE.Vector3(1, 1, 1)
+            );
+            g.applyMatrix4(mMat);
+            plinthGeos.push(g);
+          }
+          return { x: h.x, y: yCasa, z: h.z, rot: h.rot, modelo: h.modeloGLB, anchoSlot: h.anchoSlot };
         });
+        if (plinthGeos.length) {
+          const mergedPlinth = mergeGeometriesList(plinthGeos);
+          if (mergedPlinth) {
+            const pm = new THREE.Mesh(mergedPlinth, getArchStoneMaterial('stone'));
+            pm.castShadow = true;
+            pm.receiveShadow = true;
+            this.scene.add(pm);
+            this.objects.push(pm);
+          }
+        }
         L.cargar(THREE, undefined, modelosUnicos || L.BASICOS).then(() => {
           if (this._fichaGLB !== ficha) return;
           const r = L.construir(THREE, casas, {
@@ -2616,6 +3119,7 @@
           }
         }
         const ground = this.getTerrainHeight(x, z) + 0.035;
+        if (this.terrainBase) return ground;
         const rDist = Math.hypot(x, z);
         if (rDist <= 18.0) {
           const plazaY = this.getTerrainHeight(0, 0);
@@ -2681,6 +3185,10 @@
         const fadeStart = !!(opts && opts.fadeStart);
         const fadeEnd = !!(opts && opts.fadeEnd);
 
+        // Registros de bordes para añadir muretes de contención en piedra cuando la calzada corta una ladera transversal
+        const leftEdgePts = [];
+        const rightEdgePts = [];
+
         for (let i = 0; i <= segs; i++) {
           const p = points[i];
           const pPrev = points[Math.max(0, i - 1)];
@@ -2699,6 +3207,16 @@
 
           const vTile = usesTileTex ? (accLen / Math.max(3.5, width)) : (0.25 + 0.25 * ((accLen * 0.2) % 1));
 
+          // Comprueba la pendiente transversal de la calzada; si supera el 11%, forma una terraza vial parcial
+          // nivelando ~48% del peralte y apoyando el lado bajo sobre un murete de contención de piedra.
+          const hCenter = this.getTerrainHeight(p.x, p.z);
+          const lxE = p.x + nx * (width * 0.5), lzE = p.z + nz * (width * 0.5);
+          const rxE = p.x - nx * (width * 0.5), rzE = p.z - nz * (width * 0.5);
+          const hL = this.getTerrainHeight(lxE, lzE);
+          const hR = this.getTerrainHeight(rxE, rzE);
+          const crossSlope = Math.abs(hL - hR) / Math.max(1.5, width);
+          const benchBlend = crossSlope > 0.10 ? Math.min(0.58, (crossSlope - 0.10) * 2.2) : 0;
+
           for (let j = 0; j <= segW; j++) {
             const u = j / segW;
             const uSigned = u * 2 - 1;       // -1 (izquierda) .. +1 (derecha)
@@ -2707,7 +3225,12 @@
             const wz = p.z + nz * halfDist;
             const crown = Math.max(0, 1 - uSigned * uSigned);
             const elev = 0.004 + Math.max(0, yOffset - 0.004) * Math.pow(crown, 0.75);
-            const wy = this.getTerrainHeight(wx, wz) + elev;
+            const groundY = this.getTerrainHeight(wx, wz);
+            // En ladera transversal, eleva ligeramente el lado bajo hacia la cota del eje creando un bancal vial
+            const wy = (benchBlend > 0 ? (groundY + (hCenter - groundY) * benchBlend) : groundY) + elev;
+
+            if (j === 0) leftEdgePts.push({ x: wx, yTop: wy, yGround: groundY, accLen });
+            if (j === segW) rightEdgePts.push({ x: wx, yTop: wy, yGround: groundY, accLen });
 
             const vIdx = i * cols + j;
             positions[vIdx * 3] = wx;
@@ -2741,6 +3264,46 @@
         superficie.receiveShadow = true;
         superficie.userData.roadTopOffset = yOffset;
         grupo.add(superficie);
+
+        // Murete de contención de piedra a lo largo del borde cuesta abajo cuando la calle va en terraza sobre ladera
+        const buildRetainingEdge = (edgePts, flipWinding) => {
+          const rPos = [], rUvs = [], rIdx = [];
+          let vCount = 0;
+          for (let i = 0; i < edgePts.length - 1; i++) {
+            const a = edgePts[i], b = edgePts[i + 1];
+            const dropA = a.yTop - a.yGround, dropB = b.yTop - b.yGround;
+            if (dropA < 0.12 && dropB < 0.12) continue;
+            const yBotA = Math.min(a.yGround - 0.35, a.yTop - 0.25);
+            const yBotB = Math.min(b.yGround - 0.35, b.yTop - 0.25);
+            const base = vCount;
+            rPos.push(
+              a.x, a.yTop + 0.04, a.z,
+              b.x, b.yTop + 0.04, b.z,
+              a.x, yBotA, a.z,
+              b.x, yBotB, b.z
+            );
+            const uA = a.accLen / 2.4, uB = b.accLen / 2.4;
+            const hA = Math.max(0.25, a.yTop - yBotA) / 2.2;
+            const hB = Math.max(0.25, b.yTop - yBotB) / 2.2;
+            rUvs.push(uA, hA, uB, hB, uA, 0, uB, 0);
+            if (flipWinding) rIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+            else rIdx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+            vCount += 4;
+          }
+          if (!rIdx.length) return;
+          const rg = new THREE.BufferGeometry();
+          rg.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+          rg.setAttribute('uv', new THREE.Float32BufferAttribute(rUvs, 2));
+          rg.setIndex(rIdx);
+          rg.computeVertexNormals();
+          const rm = new THREE.Mesh(rg, getArchStoneMaterial('stone'));
+          rm.castShadow = true;
+          rm.receiveShadow = true;
+          grupo.add(rm);
+        };
+        buildRetainingEdge(leftEdgePts, false);
+        buildRetainingEdge(rightEdgePts, true);
+
         grupo.userData.roadTopOffset = yOffset;
         return grupo;
       }
@@ -2799,161 +3362,794 @@
         }
       }
 
+      buildMarketStall(s, themeIdx, group) {
+        const cosS = Math.cos(s.rot || 0), sinS = Math.sin(s.rot || 0);
+        const yCenter = this.getTerrainHeight(s.x, s.z);
+        let yMinStall = yCenter, yMaxStall = yCenter;
+        [[-1.72, -1.08], [1.72, -1.08], [-1.72, 1.08], [1.72, 1.08]].forEach(([lx, lz]) => {
+          const gy = this.getTerrainHeight(s.x + lx * cosS + lz * sinS, s.z - lx * sinS + lz * cosS);
+          if (gy < yMinStall) yMinStall = gy;
+          if (gy > yMaxStall) yMaxStall = gy;
+        });
+        const y0 = Math.max(yCenter, yMaxStall - 0.14) + 0.045;
+        const stGroup = new THREE.Group();
+        stGroup.position.set(s.x, y0, s.z);
+        stGroup.rotation.y = s.rot;
+
+        const matTimber = getWoodMaterialById(archCfg.wood || 't05', '#c8b6a2');
+        const matOak = getWoodMaterialById(archCfg.woodAlt || 't01', '#ddc7ab');
+        const matTrim = getArchStoneMaterial('trim');
+        // Tarima / basamento de piedra nivelador cuando el puesto está en una plaza en pendiente
+        const stallDrop = y0 - yMinStall;
+        if (stallDrop > 0.07) {
+          const baseH = stallDrop + 0.34;
+          const platG = tileBoxUV(new THREE.BoxGeometry(3.56, baseH, 2.28), 1.8);
+          const platM = new THREE.Mesh(platG, matTrim);
+          platM.position.set(0, -baseH * 0.5 + 0.03, 0);
+          platM.castShadow = platM.receiveShadow = true;
+          stGroup.add(platM);
+        }
+
+        // Textura procedural PBR de lona tejida a rayas con trama textil y relieve (cacheadas por estilo y tema)
+        const getCanopyMat = (idx) => {
+          const tIdx = ((idx % 4) + 4) % 4;
+          const key = 'stallCanopy:' + styleKey + ':' + tIdx;
+          if (extraMatCache.has(key)) return extraMatCache.get(key);
+          const palettesByStyle = {
+            elven: [
+              ['#2d6a5c', '#ebe4d4', '#b89f68'], ['#3a5e78', '#ece6d8', '#c0aa76'],
+              ['#5b6f45', '#ede6d6', '#b89f68'], ['#6a4c78', '#ece6d8', '#c6b07a']
+            ],
+            andaluz: [
+              ['#a63d2b', '#f2e8d5', '#c78b36'], ['#28567d', '#f4ebd9', '#c28e3c'],
+              ['#b67324', '#f3ead8', '#7d3a23'], ['#386641', '#f2e8d5', '#b98332']
+            ],
+            dwarven: [
+              ['#7c2420', '#d8c9b0', '#9f7b40'], ['#3f454c', '#d7c8b0', '#a87f3c'],
+              ['#8c5720', '#dbccb2', '#6b2a22'], ['#2f4f3c', '#d5c6ad', '#9f7b40']
+            ]
+          };
+          const defPalettes = [
+            ['#8f2d24', '#e8dac0', '#b88838'],
+            ['#a86921', '#eadcc4', '#6d381c'],
+            ['#2c4c6e', '#e6dac5', '#b37d39'],
+            ['#2f5b3f', '#e5d8c0', '#aa813a']
+          ];
+          const [cA, cB, cTrim] = (palettesByStyle[styleKey] || defPalettes)[tIdx];
+
+          const cv = document.createElement('canvas');
+          cv.width = 256; cv.height = 256;
+          const ctx = cv.getContext('2d');
+          const stripeW = 32;
+          for (let sx = 0; sx < 256; sx += stripeW) {
+            const isMain = ((sx / stripeW) | 0) % 2 === 0;
+            ctx.fillStyle = isMain ? cA : cB;
+            ctx.fillRect(sx, 0, stripeW, 256);
+            // Filete bordado fino entre franjas
+            ctx.fillStyle = cTrim;
+            ctx.fillRect(sx, 0, 2, 256);
+            // Sombra suave de pliegue de lona
+            const g = ctx.createLinearGradient(sx, 0, sx + stripeW, 0);
+            g.addColorStop(0, 'rgba(0,0,0,0.14)');
+            g.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+            g.addColorStop(1, 'rgba(0,0,0,0.12)');
+            ctx.fillStyle = g;
+            ctx.fillRect(sx, 0, stripeW, 256);
+          }
+          // Trama de lino tejido (urdimbre y trama) + desgaste solar sutil
+          for (let y = 0; y < 256; y += 3) {
+            ctx.fillStyle = (y % 6 === 0) ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.04)';
+            ctx.fillRect(0, y, 256, 1);
+          }
+          for (let x = 0; x < 256; x += 3) {
+            ctx.fillStyle = (x % 6 === 0) ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.03)';
+            ctx.fillRect(x, 0, 1, 256);
+          }
+          // Dobladillo inferior decorativo
+          ctx.fillStyle = 'rgba(0,0,0,0.16)';
+          ctx.fillRect(0, 236, 256, 4);
+          ctx.fillStyle = cTrim;
+          ctx.fillRect(0, 240, 256, 6);
+
+          const tex = new THREE.CanvasTexture(cv);
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          tex.repeat.set(2.2, 1.0);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+
+          const bcv = document.createElement('canvas');
+          bcv.width = 128; bcv.height = 128;
+          const bctx = bcv.getContext('2d');
+          bctx.fillStyle = '#808080';
+          bctx.fillRect(0, 0, 128, 128);
+          for (let y = 0; y < 128; y += 2) {
+            bctx.fillStyle = (y % 4 === 0) ? '#9e9e9e' : '#646464';
+            bctx.fillRect(0, y, 128, 1);
+          }
+          for (let x = 0; x < 128; x += 2) {
+            bctx.fillStyle = (x % 4 === 0) ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.22)';
+            bctx.fillRect(x, 0, 1, 128);
+          }
+          const bTex = new THREE.CanvasTexture(bcv);
+          bTex.wrapS = bTex.wrapT = THREE.RepeatWrapping;
+          bTex.repeat.set(6, 4);
+
+          const Rcan = getRelieve();
+          const setCan = Rcan ? Rcan.desdeCanvas(THREE, bcv, { clave: 'canopyWeave', tam: 128, fuerza: 2.2, rugMin: 0.78, rugMax: 0.96 }) : null;
+          if (setCan && setCan.normalMap) {
+            setCan.normalMap.repeat.set(6, 4);
+            setCan.roughnessMap.repeat.set(6, 4);
+          }
+          const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            normalMap: setCan ? setCan.normalMap : null,
+            normalScale: new THREE.Vector2(0.75, 0.75),
+            roughnessMap: setCan ? setCan.roughnessMap : null,
+            bumpMap: setCan ? null : bTex,
+            bumpScale: 0.035,
+            roughness: setCan ? 1.0 : 0.90,
+            metalness: 0.0,
+            side: THREE.DoubleSide
+          });
+          extraMatCache.set(key, mat);
+          return mat;
+        };
+
+        const getPropMat = (name, color, roughness = 0.85, metalness = 0.04) => {
+          const key = 'stallProp:' + name;
+          if (extraMatCache.has(key)) return extraMatCache.get(key);
+          const m = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+          extraMatCache.set(key, m);
+          return m;
+        };
+
+        const matCanopy = getCanopyMat(themeIdx);
+        const addBox = (w, h, d, px, py, pz, mat, tile = 1.6, rx = 0, ry = 0, rz = 0, cast = true) => {
+          const g = tileBoxUV(new THREE.BoxGeometry(w, h, d), tile);
+          const m = new THREE.Mesh(g, mat);
+          m.position.set(px, py, pz);
+          if (rx || ry || rz) m.rotation.set(rx, ry, rz);
+          m.castShadow = cast; m.receiveShadow = true;
+          stGroup.add(m);
+          return m;
+        };
+        const addCyl = (rt, rb, h, seg, px, py, pz, mat, tile = 1.4, rx = 0, rz = 0, cast = true) => {
+          const g = tileBoxUV(new THREE.CylinderGeometry(rt, rb, h, seg), tile);
+          const m = new THREE.Mesh(g, mat);
+          m.position.set(px, py, pz);
+          if (rx || rz) m.rotation.set(rx, 0, rz);
+          m.castShadow = cast; m.receiveShadow = true;
+          stGroup.add(m);
+          return m;
+        };
+
+        // 1. Cuatro basas de piedra labrada y pilares de roble con tornapuntas (el frente mira a -Z hacia la fuente)
+        const postPositions = [
+          { x: -1.52, z: -0.92, h: 2.74 },
+          { x:  1.52, z: -0.92, h: 2.74 },
+          { x: -1.52, z:  0.92, h: 2.26 },
+          { x:  1.52, z:  0.92, h: 2.26 }
+        ];
+        postPositions.forEach(p => {
+          addBox(0.28, 0.16, 0.28, p.x, 0.07, p.z, matTrim, 1.2);
+          addBox(0.14, p.h, 0.14, p.x, 0.12 + p.h * 0.5, p.z, matTimber, 1.4);
+        });
+        // Vigas superiores y pares inclinados de cubierta
+        addBox(3.32, 0.13, 0.13, 0, 2.78, -0.92, matTimber, 1.6);
+        addBox(3.32, 0.12, 0.12, 0, 2.32,  0.92, matTimber, 1.6);
+        [-1.52, 0, 1.52].forEach(rx => {
+          addBox(0.10, 0.11, 2.38, rx, 2.55, -0.02, matTimber, 1.6, 0.245, 0, 0);
+        });
+        // Tornapuntas diagonales en esquinas frontales y laterales
+        [-1, 1].forEach(sgn => {
+          addBox(0.09, 0.58, 0.09, sgn * 1.28, 2.48, -0.92, matTimber, 1.2, 0, 0, sgn * 0.72);
+          addBox(0.09, 0.52, 0.09, sgn * 1.52, 2.34, -0.68, matTimber, 1.2, 0.72, 0, 0);
+        });
+
+        // 2. Mostrador artesonado de roble con tablero grueso volado y tapete textil
+        addBox(3.04, 0.14, 0.90, 0, 0.07, -0.48, matTimber, 1.4);
+        addBox(2.90, 0.78, 0.76, 0, 0.50, -0.48, matOak, 1.4);
+        // Pilastrillas verticales frontales del mostrador
+        [-1.40, -0.48, 0.48, 1.40].forEach(cx => {
+          addBox(0.11, 0.80, 0.08, cx, 0.50, -0.87, matTimber, 1.2);
+        });
+        addBox(2.98, 0.09, 0.07, 0, 0.86, -0.87, matTimber, 1.4);
+        // Tablero superior grueso del mostrador
+        addBox(3.20, 0.10, 1.02, 0, 0.94, -0.48, matOak, 1.5);
+        // Camino textil tejido colgando por el centro del mostrador
+        const runnerTop = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.02, 1.04), matCanopy);
+        runnerTop.position.set(0, 1.00, -0.48); runnerTop.receiveShadow = true;
+        const runnerFront = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.44, 0.025), matCanopy);
+        runnerFront.position.set(0, 0.77, -1.00); runnerFront.castShadow = true;
+        stGroup.add(runnerTop, runnerFront);
+
+        // Respaldo de madera y estante trasero para mercancía
+        addBox(2.98, 0.14, 0.09, 0, 0.96, 0.86, matTimber, 1.5);
+        addBox(2.94, 0.08, 0.38, 0, 1.56, 0.74, matOak, 1.5);
+        [-1.05, 0, 1.05].forEach(bx => {
+          addBox(0.08, 0.30, 0.32, bx, 1.40, 0.78, matTimber, 1.0, 0.55, 0, 0);
+        });
+
+        // 3. Toldo inclinado de lona tejida a rayas con cenefa frontal festoneada y faldones laterales
+        const canopyMesh = new THREE.Mesh(new THREE.BoxGeometry(3.58, 0.055, 2.54), matCanopy);
+        canopyMesh.position.set(0, 2.60, -0.04);
+        canopyMesh.rotation.x = 0.245;
+        canopyMesh.castShadow = canopyMesh.receiveShadow = true;
+        stGroup.add(canopyMesh);
+
+        // Barra frontal de madera tensora del toldo
+        addCyl(0.042, 0.042, 3.64, 8, 0, 2.86, -1.24, matTimber, 1.2, 0, Math.PI * 0.5);
+        // Cenefa frontal con 6 lengüetas textiles
+        const valMain = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.24, 0.035), matCanopy);
+        valMain.position.set(0, 2.74, -1.26); valMain.castShadow = true;
+        stGroup.add(valMain);
+        for (let fi = 0; fi < 6; fi++) {
+          const fx = -1.45 + fi * 0.58;
+          const tab = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.035), matCanopy);
+          tab.position.set(fx, 2.57, -1.26); tab.castShadow = true;
+          stGroup.add(tab);
+        }
+        // Faldones laterales del toldo
+        [-1.77, 1.77].forEach(sx => {
+          const flap = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.26, 2.48), matCanopy);
+          flap.position.set(sx, 2.46, -0.04);
+          flap.rotation.x = 0.245;
+          flap.castShadow = true;
+          stGroup.add(flap);
+        });
+
+        // 4. Farol cálido de hierro forjado colgado del alero frontal derecho + letrero colgante a la izquierda
+        addCyl(0.018, 0.018, 0.34, 6, 1.24, 2.56, -1.04, matIron, 1.0);
+        addCyl(0.11, 0.09, 0.24, 6, 1.24, 2.28, -1.04, matGlassGlow, 1.0, 0, 0, false);
+        const lCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 6), matIron);
+        lCap.position.set(1.24, 2.44, -1.04);
+        stGroup.add(lCap);
+        // Letrero colgante en el poste izquierdo
+        addBox(0.42, 0.04, 0.04, -1.72, 2.34, -0.92, matIron, 1.0);
+        addBox(0.36, 0.26, 0.04, -1.74, 2.16, -0.92, matOak, 1.0);
+
+        // 5. Mercancía temática detallada y atrezzo apoyado junto al puesto (4 especialidades)
+        const matBurlap = getPropMat('burlap', '#b69c72', 0.94, 0.0);
+        const matApple = getPropMat('apple', '#9e2622', 0.58, 0.04);
+        const matOrange = getPropMat('orange', '#d87a1c', 0.65, 0.02);
+        const matHerb = getPropMat('herb', '#3d6e32', 0.88, 0.02);
+        const matBread = getPropMat('bread', '#be7c35', 0.86, 0.02);
+        const matCheese = getPropMat('cheese', '#dfb348', 0.72, 0.02);
+        const matCloth1 = getPropMat('cloth1', '#822830', 0.90, 0.0);
+        const matCloth2 = getPropMat('cloth2', '#264a6c', 0.90, 0.0);
+        const matCloth3 = getPropMat('cloth3', '#b8822e', 0.90, 0.0);
+        const matSteel = getPropMat('steel', '#7a848f', 0.36, 0.78);
+
+        const addCrate = (px, py, pz, w, h, d, ry = 0, rx = 0) => {
+          addBox(w, h, d, px, py, pz, matOak, 1.2, rx, ry, 0);
+          addBox(w + 0.03, 0.05, d + 0.03, px, py + h * 0.45, pz, matTimber, 1.2, rx, ry, 0);
+        };
+        const addBarrelProp = (px, py, pz, r = 0.30, h = 0.78) => {
+          addCyl(r * 0.90, r * 0.86, h, 10, px, py + h * 0.5, pz, matOak, 1.4);
+          addCyl(r * 0.94, r * 0.94, 0.05, 10, px, py + h * 0.24, pz, matIron, 1.0);
+          addCyl(r * 0.94, r * 0.94, 0.05, 10, px, py + h * 0.76, pz, matIron, 1.0);
+        };
+        const addAmphora = (px, py, pz, sc = 1.0) => {
+          addCyl(0.16 * sc, 0.24 * sc, 0.62 * sc, 8, px, py + 0.31 * sc, pz, matTerracotta, 1.2);
+          addCyl(0.10 * sc, 0.16 * sc, 0.18 * sc, 8, px, py + 0.68 * sc, pz, matTerracotta, 1.2);
+        };
+
+        const tMod = ((themeIdx % 4) + 4) % 4;
+        if (tMod === 0) {
+          // Puesto de Frutas y Especias
+          [[-0.98, matApple], [0.0, matOrange], [0.98, matHerb]].forEach(([cx, fMat]) => {
+            addCrate(cx, 1.12, -0.50, 0.74, 0.24, 0.58, 0, -0.14);
+            for (let fi = 0; fi < 5; fi++) {
+              const fx = cx + ((fi % 3) - 1) * 0.19;
+              const fz = -0.56 + (fi >= 3 ? 0.18 : -0.02);
+              const fruit = new THREE.Mesh(new THREE.DodecahedronGeometry(0.10, 0), fMat);
+              fruit.position.set(fx, 1.26, fz); fruit.castShadow = true;
+              stGroup.add(fruit);
+            }
+          });
+          [-0.9, 0, 0.9].forEach(jx => addAmphora(jx, 1.60, 0.74, 0.58));
+          // Sacos de especias y ánfora apoyados a la izquierda del puesto
+          addCyl(0.24, 0.32, 0.58, 8, -1.92, 0.29, -0.25, matBurlap, 1.0);
+          addCyl(0.20, 0.28, 0.48, 8, -1.96, 0.24, 0.28, matBurlap, 1.0);
+          addAmphora(1.94, 0, -0.22, 1.05);
+        } else if (tMod === 1) {
+          // Puesto de Panadería y Provisiones
+          for (let li = 0; li < 4; li++) {
+            const loaf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), matBread);
+            loaf.scale.set(1.35, 0.65, 0.90);
+            loaf.position.set(-1.12 + li * 0.34, 1.07, -0.56 + (li % 2) * 0.18);
+            loaf.castShadow = true; stGroup.add(loaf);
+          }
+          // Quesos redondos apilados sobre tabla
+          addCyl(0.24, 0.24, 0.14, 10, 0.62, 1.06, -0.50, matCheese, 1.0);
+          addCyl(0.21, 0.21, 0.12, 10, 0.62, 1.19, -0.50, matCheese, 1.0);
+          addCyl(0.22, 0.22, 0.13, 10, 1.12, 1.06, -0.44, matCheese, 1.0);
+          // Jarras y panes en el estante trasero
+          [-1.0, -0.35, 0.4, 1.05].forEach(jx => addAmphora(jx, 1.60, 0.74, 0.50));
+          // Barril de vino y caja de madera junto al lateral derecho
+          addBarrelProp(1.98, 0, -0.18, 0.32, 0.84);
+          addCrate(-1.95, 0.24, -0.15, 0.56, 0.48, 0.56, 0.18);
+        } else if (tMod === 2) {
+          // Puesto de Telas y Alfarería
+          const bolts = [
+            [-1.08, 1.09, -0.52, matCloth1], [-0.82, 1.09, -0.52, matCloth2], [-0.95, 1.28, -0.52, matCloth3],
+            [ 0.76, 1.09, -0.48, matCloth2], [ 1.04, 1.09, -0.48, matCloth1], [ 0.90, 1.28, -0.48, matCloth3]
+          ];
+          bolts.forEach(([bx, by, bz, bm]) => {
+            addCyl(0.11, 0.11, 0.68, 8, bx, by, bz, bm, 1.0, Math.PI * 0.5, 0);
+          });
+          // Ánforas y cuencos de barro vidriado en mostrador y estante
+          addAmphora(0.0, 0.99, -0.46, 0.72);
+          [-1.05, -0.35, 0.35, 1.05].forEach(ax => addAmphora(ax, 1.60, 0.74, 0.62));
+          addAmphora(-1.95, 0, -0.25, 1.15);
+          addAmphora(-1.92, 0, 0.32, 0.88);
+          addCrate(1.94, 0.22, -0.10, 0.58, 0.44, 0.54, -0.22);
+        } else {
+          // Puesto de Forja y Pertrechos
+          // Escudos de roble ribeteados en hierro apoyados frente al mostrador
+          [-0.86, 0.86].forEach(sx => {
+            addCyl(0.36, 0.36, 0.06, 12, sx, 0.44, -0.96, matOak, 1.0, Math.PI * 0.44, 0);
+            addCyl(0.11, 0.11, 0.09, 8, sx, 0.44, -0.99, matSteel, 1.0, Math.PI * 0.44, 0);
+          });
+          // Hojas forjadas y herramientas sobre el tablero
+          [-0.95, -0.55, 0.55, 0.95].forEach(wx => {
+            addBox(0.08, 0.03, 0.66, wx, 1.01, -0.48, matSteel, 1.0, 0, 0.12);
+            addBox(0.22, 0.04, 0.05, wx, 1.02, -0.70, matBronze, 1.0);
+          });
+          // Cofre reforzado con cinchas de hierro al costado + barril de pertrechos
+          addBox(0.76, 0.48, 0.48, 2.02, 0.24, -0.14, matTimber, 1.2, 0, -0.18);
+          addBox(0.78, 0.08, 0.50, 2.02, 0.46, -0.14, matIron, 1.0, 0, -0.18);
+          addBarrelProp(-1.96, 0, -0.16, 0.30, 0.78);
+        }
+
+        group.add(stGroup);
+      }
+
       buildSpecialBuilding(type, x, z, rotY, group) {
         const y0 = this.getTerrainHeight(x, z);
         const bGroup = new THREE.Group();
         bGroup.position.set(x, y0, z);
         bGroup.rotation.y = rotY;
 
-        const foundG = new THREE.BoxGeometry(10.5, 3.2, 11.5);
-        mapUVBand(foundG, 0.25, 0.50);
-        const foundM = new THREE.Mesh(foundG, matAtlas);
-        foundM.position.y = -1.1;
-        foundM.castShadow = foundM.receiveShadow = true;
-        bGroup.add(foundM);
+        const matWall = getArchWallMaterial();
+        const matStone = getArchStoneMaterial('stone');
+        const matTrim = getArchStoneMaterial('trim');
+        const matDarkStone = getArchStoneMaterial('dark');
+        const matTimber = getWoodMaterialById(archCfg.wood || 't05', '#c8b6a2');
+        const matOak = getWoodMaterialById(archCfg.woodAlt || 't01', '#d6c0a4');
+        const matRoof = getStyleStaticRoofMaterial();
+
+        // Utilidades arquitectónicas compactas con UV repetido en metros reales
+        const addBox = (w, h, d, px, py, pz, mat, tile = 2.6, rx = 0, ry = 0, rz = 0, cast = true) => {
+          const g = tileBoxUV(new THREE.BoxGeometry(w, h, d), tile);
+          const m = new THREE.Mesh(g, mat);
+          m.position.set(px, py, pz);
+          if (rx || ry || rz) m.rotation.set(rx, ry, rz);
+          m.castShadow = cast; m.receiveShadow = true;
+          bGroup.add(m);
+          return m;
+        };
+        const addCyl = (rt, rb, h, seg, px, py, pz, mat, tile = 2.0, rx = 0, rz = 0, cast = true) => {
+          const g = tileBoxUV(new THREE.CylinderGeometry(rt, rb, h, seg), tile);
+          const m = new THREE.Mesh(g, mat);
+          m.position.set(px, py, pz);
+          if (rx || rz) m.rotation.set(rx, 0, rz);
+          m.castShadow = cast; m.receiveShadow = true;
+          bGroup.add(m);
+          return m;
+        };
+        // Ventana enmarcada en madera/piedra con cristal cálido, parteluz, alféizar y contraventanas opcionales
+        const addWindow = (px, py, pz, ry, w = 1.05, h = 1.48, opts = {}) => {
+          const wg = new THREE.Group();
+          wg.position.set(px, py, pz);
+          wg.rotation.y = ry;
+          const mMarco = opts.stoneFrame ? matTrim : matTimber;
+          const addWBox = (bw, bh, bd, bx, by, bz, mat, cast = false) => {
+            const m = new THREE.Mesh(tileBoxUV(new THREE.BoxGeometry(bw, bh, bd), 1.4), mat);
+            m.position.set(bx, by, bz); m.castShadow = cast; m.receiveShadow = true; wg.add(m);
+          };
+          addWBox(w, h, 0.08, 0, 0, 0.02, opts.glassMat || matWarmWindow);
+          addWBox(w + 0.24, 0.14, 0.22, 0, -h * 0.5 - 0.05, 0.07, matTrim, true); // alféizar piedra
+          addWBox(w + 0.26, 0.16, 0.20, 0, h * 0.5 + 0.06, 0.06, mMarco, true);   // dintel
+          addWBox(0.11, h + 0.04, 0.14, -w * 0.5 - 0.04, 0, 0.05, mMarco);       // jamba izq
+          addWBox(0.11, h + 0.04, 0.14, w * 0.5 + 0.04, 0, 0.05, mMarco);        // jamba der
+          addWBox(0.06, h, 0.10, 0, 0, 0.06, matTimber);                         // parteluz vertical
+          addWBox(w, 0.06, 0.10, 0, 0.08, 0.06, matTimber);                      // travesaño
+          if (opts.shutters) {
+            addWBox(w * 0.44, h - 0.04, 0.07, -w * 0.5 - w * 0.26, 0, 0.08, matOak, true);
+            addWBox(w * 0.44, h - 0.04, 0.07, w * 0.5 + w * 0.26, 0, 0.08, matOak, true);
+          }
+          if (opts.flowerBox) {
+            addWBox(w + 0.18, 0.22, 0.26, 0, -h * 0.5 - 0.20, 0.14, matOak, true);
+            const fl = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.16, 0.18), matFoliage);
+            fl.position.set(0, -h * 0.5 - 0.06, 0.14);
+            wg.add(fl);
+          }
+          bGroup.add(wg);
+        };
+        // Portal noble en madera de roble con jambas de piedra, dintel/arco, herrajes y peldaño
+        const addPortal = (px, py, pz, ry, w = 2.0, h = 2.85, doubleDoor = true) => {
+          const pg = new THREE.Group();
+          pg.position.set(px, py, pz);
+          pg.rotation.y = ry;
+          const addPBox = (bw, bh, bd, bx, by, bz, mat, cast = true) => {
+            const m = new THREE.Mesh(tileBoxUV(new THREE.BoxGeometry(bw, bh, bd), 1.6), mat);
+            m.position.set(bx, by, bz); m.castShadow = cast; m.receiveShadow = true; pg.add(m);
+          };
+          addPBox(w, h, 0.16, 0, h * 0.5, 0.04, matOak);
+          addPBox(0.28, h + 0.22, 0.34, -w * 0.5 - 0.12, h * 0.5 + 0.06, 0.12, matTrim);
+          addPBox(0.28, h + 0.22, 0.34, w * 0.5 + 0.12, h * 0.5 + 0.06, 0.12, matTrim);
+          addPBox(w + 0.64, 0.32, 0.38, 0, h + 0.16, 0.14, matTrim);
+          if (doubleDoor) addPBox(0.08, h - 0.08, 0.20, 0, h * 0.5, 0.08, matTimber, false);
+          // Herrajes de hierro y aldabas de bronce
+          [h * 0.26, h * 0.72].forEach(hy => {
+            addPBox(w * 0.86, 0.08, 0.06, 0, hy, 0.13, matIron, false);
+          });
+          [-0.24, 0.24].forEach(kx => {
+            if (!doubleDoor && kx < 0) return;
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.022, 6, 10), matBronze);
+            ring.position.set(doubleDoor ? kx : w * 0.32, h * 0.44, 0.16);
+            pg.add(ring);
+          });
+          bGroup.add(pg);
+        };
+        // Tejado a dos aguas con aleros reales de teja PBR y hastiales triangulares de pared/madera
+        const addGableRoof = (w, d, hPeak, baseY, cx = 0, cz = 0, gableMat = matWall, ov = 0.65) => {
+          const roofM = new THREE.Mesh(createRoofShellGeometry(w, d, hPeak, ov, ov, 0.24), matRoof);
+          roofM.position.set(cx, baseY, cz); roofM.castShadow = roofM.receiveShadow = true;
+          bGroup.add(roofM);
+          const trimM = new THREE.Mesh(createRoofTrimGeometry(w, d, hPeak, ov, ov, 0.24), matTimber);
+          trimM.position.set(cx, baseY, cz); trimM.castShadow = true;
+          bGroup.add(trimM);
+          // Hastiales triangulares macizos (frontal y trasero)
+          const sh = new THREE.Shape();
+          sh.moveTo(-w * 0.5, 0); sh.lineTo(w * 0.5, 0); sh.lineTo(0, hPeak - 0.05); sh.closePath();
+          const gabGeo = new THREE.ExtrudeGeometry(sh, { depth: d - 0.06, bevelEnabled: false });
+          gabGeo.translate(0, 0, -(d - 0.06) * 0.5);
+          tileBoxUV(gabGeo, 2.8);
+          const gabM = new THREE.Mesh(gabGeo, gableMat);
+          gabM.position.set(cx, baseY, cz); gabM.castShadow = gabM.receiveShadow = true;
+          bGroup.add(gabM);
+        };
 
         if (type === 'temple') {
-          const naveG = createDetailedWallGeometry(9.2, 7.2, 12.5);
-          const naveM = new THREE.Mesh(naveG, matAtlas);
-          naveM.position.y = 3.6; naveM.castShadow = naveM.receiveShadow = true;
-          bGroup.add(naveM);
+          // --- IGLESIA / TEMPLO PARROQUIAL PBR (nave, contrafuertes, pórtico, rosetón y campanario con campana) ---
+          addBox(10.8, 3.2, 13.8, 0, -1.1, 0.4, matDarkStone, 2.8); // cimiento profundo
+          addBox(10.2, 0.55, 13.0, 0, 0.28, 0.2, matStone, 2.4);    // zócalo perimetral
+          // 3 peldaños de acceso frontal
+          addBox(5.8, 0.22, 1.8, 0, 0.11, 7.25, matTrim, 2.2);
+          addBox(5.2, 0.22, 1.3, 0, 0.33, 6.95, matTrim, 2.2);
+          addBox(4.6, 0.22, 0.85, 0, 0.55, 6.65, matTrim, 2.2);
 
-          const roofM = new THREE.Mesh(createRoofShellGeometry(9.2, 12.5, 3.4, 0.6, 0.6, 0.25), getStyleStaticRoofMaterial());
-          roofM.position.y = 7.2; roofM.castShadow = true;
-          bGroup.add(roofM);
-          const roofTrimM = new THREE.Mesh(createRoofTrimGeometry(9.2, 12.5, 3.4, 0.6, 0.6, 0.25), matAtlas);
-          roofTrimM.position.y = 7.2; roofTrimM.castShadow = true;
-          bGroup.add(roofTrimM);
+          // Nave principal en piedra/encalado PBR + cornisa superior
+          const naveW = 9.2, naveH = 7.0, naveD = 12.0;
+          addBox(naveW, naveH, naveD, 0, 0.50 + naveH * 0.5, 0, matWall, 3.0);
+          addBox(naveW + 0.45, 0.34, naveD + 0.45, 0, 0.50 + naveH - 0.14, 0, matTrim, 2.2);
+          addGableRoof(naveW, naveD, 3.4, 0.50 + naveH, 0, 0, matWall, 0.68);
 
-          [-3.2, -1.1, 1.1, 3.2].forEach(cx => {
-            const colG = new THREE.CylinderGeometry(0.38, 0.46, 5.5, 12);
-            mapUVBand(colG, 0.25, 0.50);
-            const colM = new THREE.Mesh(colG, matAtlas);
-            colM.position.set(cx, 2.75, 6.8); colM.castShadow = true;
-            bGroup.add(colM);
+          // Contrafuertes escalonados y ventanales góticos/románicos en ambos flancos
+          [-4.2, -1.4, 1.4, 4.2].forEach(bz => {
+            [-1, 1].forEach(sx => {
+              addBox(0.72, 4.2, 0.76, sx * (naveW * 0.5 + 0.28), 2.55, bz, matStone, 2.0);
+              addBox(0.52, 2.2, 0.66, sx * (naveW * 0.5 + 0.18), 5.65, bz, matTrim, 2.0);
+            });
+          });
+          [-2.8, 0.0, 2.8].forEach(wz => {
+            addWindow(-naveW * 0.5 - 0.02, 4.15, wz, -Math.PI * 0.5, 1.15, 2.65, { stoneFrame: true });
+            addWindow(naveW * 0.5 + 0.02, 4.15, wz, Math.PI * 0.5, 1.15, 2.65, { stoneFrame: true });
           });
 
-          const towG = new THREE.BoxGeometry(4.0, 15.5, 4.0);
-          mapUVBand(towG, 0.25, 0.50);
-          const towM = new THREE.Mesh(towG, matAtlas);
-          towM.position.set(0, 7.75, -4.5); towM.castShadow = true;
-          bGroup.add(towM);
+          // Pórtico frontal con 4 columnas molduradas, frontón triangular, portal doble y rosetón iluminado
+          addPortal(0, 0.64, naveD * 0.5 + 0.02, 0, 2.35, 3.35, true);
+          const roseRim = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.15, 8, 20), matTrim);
+          roseRim.position.set(0, 5.65, naveD * 0.5 + 0.08);
+          bGroup.add(roseRim);
+          const roseDisc = new THREE.Mesh(new THREE.CircleGeometry(1.06, 20), matRoseGlass);
+          roseDisc.position.set(0, 5.65, naveD * 0.5 + 0.06);
+          bGroup.add(roseDisc);
 
-          const spireG = new THREE.ConeGeometry(3.0, 5.5, 4);
+          [-3.2, -1.25, 1.25, 3.2].forEach(cx => {
+            addBox(0.86, 0.34, 0.86, cx, 0.72, 7.05, matTrim, 1.5);
+            addCyl(0.30, 0.36, 4.15, 12, cx, 2.95, 7.05, matTrim, 1.8);
+            addBox(0.84, 0.28, 0.84, cx, 5.10, 7.05, matTrim, 1.5);
+          });
+          addBox(7.4, 0.42, 1.65, 0, 5.42, 6.72, matTrim, 2.2);
+          addGableRoof(7.2, 1.85, 1.65, 5.62, 0, 6.65, matTrim, 0.38);
+
+          // Campanario trasero con sillares esquineros, cuerpo de campanas abierto, campana de bronce y chapitel
+          const tz = -4.6, tw = 4.2, tBaseH = 12.2;
+          addBox(tw, tBaseH, tw, 0, 0.50 + tBaseH * 0.5, tz, matStone, 2.6);
+          addBox(tw + 0.48, 0.36, tw + 0.48, 0, 0.50 + tBaseH, tz, matTrim, 2.0);
+          // 4 pilares del cuerpo de campanas (y = 12.9..16.1) dejando vanos abiertos
+          const belfryY0 = 0.50 + tBaseH + 0.18;
+          const belfryH = 3.1;
+          [[-1.65, -1.65], [1.65, -1.65], [-1.65, 1.65], [1.65, 1.65]].forEach(([px, pz]) => {
+            addBox(0.76, belfryH, 0.76, px, belfryY0 + belfryH * 0.5, tz + pz, matTrim, 1.8);
+          });
+          addBox(tw + 0.52, 0.42, tw + 0.52, 0, belfryY0 + belfryH + 0.20, tz, matTrim, 2.0);
+          // Yugo de roble y campana de bronce visible dentro del campanario
+          addBox(2.8, 0.26, 0.26, 0, belfryY0 + belfryH - 0.55, tz, matTimber, 1.4);
+          const bellG = new THREE.CylinderGeometry(0.32, 0.72, 1.15, 12);
+          const bellM = new THREE.Mesh(bellG, matBronze);
+          bellM.position.set(0, belfryY0 + belfryH - 1.25, tz); bellM.castShadow = true;
+          bGroup.add(bellM);
+          // Chapitel de teja/pizarra PBR + cruz/veleta de hierro forjado
+          const spireY = belfryY0 + belfryH + 0.40;
+          const spireG = new THREE.ConeGeometry(3.35, 5.4, 4);
           spireG.rotateY(Math.PI / 4); mapConeRoofUV(spireG, 4, 2);
-          const spireM = new THREE.Mesh(spireG, getStyleStaticRoofMaterial());
-          spireM.position.set(0, 18.25, -4.5); spireM.castShadow = true;
+          const spireM = new THREE.Mesh(spireG, matRoof);
+          spireM.position.set(0, spireY + 2.7, tz); spireM.castShadow = true;
           bGroup.add(spireM);
+          addBox(0.10, 1.65, 0.10, 0, spireY + 6.1, tz, matIron, 1.0);
+          addBox(0.88, 0.10, 0.10, 0, spireY + 6.35, tz, matIron, 1.0);
 
-          this.colliders.push({ type: 'box', minX: x - 5.5, maxX: x + 5.5, minZ: z - 6.8, maxZ: z + 7.2 });
+          this.colliders.push({ type: 'box', x, z, hx: 5.5, hz: 7.1, rot: rotY, h: 12.0, minX: x - 5.5, maxX: x + 5.5, minZ: z - 6.8, maxZ: z + 7.4 });
 
         } else if (type === 'blacksmith') {
-          const bodyG = createDetailedWallGeometry(6.5, 4.2, 7.5);
-          const bodyM = new THREE.Mesh(bodyG, matAtlas);
-          bodyM.position.set(-1.2, 2.1, 0); bodyM.castShadow = bodyM.receiveShadow = true;
-          bGroup.add(bodyM);
+          // --- HERRERÍA Y FRAGUA PBR (taller de piedra, porche abierto de madera, hogar con brasas, yunque y armero) ---
+          addBox(10.4, 3.0, 8.8, 0.4, -1.1, 0.2, matDarkStone, 2.6);
+          addBox(9.8, 0.42, 8.2, 0.4, 0.21, 0.2, matStone, 2.4);
 
-          const roofM = new THREE.Mesh(createRoofShellGeometry(6.5, 7.5, 2.1, 0.5, 0.5, 0.2), getStyleStaticRoofMaterial());
-          roofM.position.set(-1.2, 4.2, 0); roofM.castShadow = true;
-          bGroup.add(roofM);
-          const roofTrimM = new THREE.Mesh(createRoofTrimGeometry(6.5, 7.5, 2.1, 0.5, 0.5, 0.2), matAtlas);
-          roofTrimM.position.set(-1.2, 4.2, 0); roofTrimM.castShadow = true;
-          bGroup.add(roofTrimM);
+          // Cuerpo principal del taller de piedra + tejado a dos aguas con aleros
+          addBox(5.8, 4.1, 7.2, -1.5, 2.45, -0.1, matStone, 2.5);
+          addGableRoof(5.8, 7.2, 2.25, 4.50, -1.5, -0.1, matTimber, 0.55);
+          addPortal(-1.5, 0.42, 3.52, 0, 1.55, 2.35, false);
+          addWindow(-4.42, 2.45, 0.4, -Math.PI * 0.5, 1.05, 1.15, { shutters: true });
+          addWindow(-1.5, 2.6, -3.72, Math.PI, 1.1, 1.15, { shutters: true });
 
-          const furnaceG = new THREE.BoxGeometry(2.8, 7.5, 2.8);
-          mapUVBand(furnaceG, 0.25, 0.50);
-          const furnaceM = new THREE.Mesh(furnaceG, matAtlas);
-          furnaceM.position.set(2.8, 3.75, -1.5); furnaceM.castShadow = true;
-          bGroup.add(furnaceM);
+          // Porche abierto de la fragua adosado a la derecha con postes de roble, tornapuntas y cubierta de teja
+          const forgeX0 = 1.4, forgeX1 = 4.65;
+          [[forgeX1 - 0.18, -3.1], [forgeX1 - 0.18, 0.1], [forgeX1 - 0.18, 3.25]].forEach(([px, pz]) => {
+            addBox(0.42, 0.36, 0.42, px, 0.56, pz, matTrim, 1.2);
+            addBox(0.26, 3.05, 0.26, px, 2.22, pz, matTimber, 1.6);
+            addBox(0.16, 0.95, 0.16, px - 0.32, 3.28, pz, matTimber, 1.2, 0, 0, 0.65);
+          });
+          addBox(0.28, 0.28, 6.9, forgeX1 - 0.18, 3.72, 0.08, matTimber, 1.8);
+          // Cubierta inclinada de teja sobre el porche de fragua
+          const shedRoofG = tileBoxUV(new THREE.BoxGeometry(3.85, 0.22, 7.45), 2.2);
+          const shedRoofM = new THREE.Mesh(shedRoofG, matRoof);
+          shedRoofM.position.set(3.05, 4.15, 0.08);
+          shedRoofM.rotation.z = -0.26;
+          shedRoofM.castShadow = shedRoofM.receiveShadow = true;
+          bGroup.add(shedRoofM);
 
-          const coalsM = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.6), matGlassGlow);
-          coalsM.position.set(2.8, 1.0, 0.2);
+          // Fragua de piedra con boca arqueada, lecho de brasas ardientes y chimenea troncopiramidal
+          addBox(2.45, 1.35, 2.25, 2.75, 1.08, -1.85, matDarkStone, 2.0);
+          addBox(0.55, 1.45, 2.15, 1.78, 2.45, -1.85, matStone, 2.0);
+          addBox(0.55, 1.45, 2.15, 3.72, 2.45, -1.85, matStone, 2.0);
+          addBox(2.55, 0.42, 2.25, 2.75, 3.25, -1.85, matTrim, 2.0);
+          // Campana de chimenea que atraviesa la cubierta
+          addCyl(0.75, 1.42, 2.3, 4, 2.75, 4.45, -1.85, matStone, 2.0, 0, 0);
+          addBox(1.25, 2.65, 1.25, 2.75, 6.75, -1.85, matDarkStone, 1.8);
+          addBox(1.52, 0.24, 1.52, 2.75, 8.12, -1.85, matTrim, 1.4);
+          // Brasas encendidas en el hogar
+          const coalsM = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 1), matForgeEmber);
+          coalsM.scale.set(1.25, 0.55, 1.05);
+          coalsM.position.set(2.75, 1.72, -1.55);
           bGroup.add(coalsM);
 
-          const anvilM = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.75, 0.5), matIron);
-          anvilM.position.set(2.5, 0.4, 2.2); anvilM.castShadow = true;
-          bGroup.add(anvilM);
+          // Yunque escultórico de 3 piezas sobre tocón de roble
+          addCyl(0.42, 0.48, 0.72, 10, 2.65, 0.74, 0.95, matOak, 1.4);
+          addBox(0.38, 0.22, 0.56, 2.65, 1.20, 0.95, matIron, 1.0);
+          addBox(0.46, 0.24, 0.88, 2.65, 1.40, 0.95, matIron, 1.0);
+          const hornM = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.48, 8), matIron);
+          hornM.rotation.x = Math.PI * 0.5;
+          hornM.position.set(2.65, 1.42, 1.56); hornM.castShadow = true;
+          bGroup.add(hornM);
 
-          // Cuba de templado y armero con espadas junto a la fragua
-          const tubM = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.48, 0.78, 10), matSignWood);
-          tubM.position.set(1.1, 0.39, 2.3); tubM.castShadow = true;
-          bGroup.add(tubM);
-          const tubWater = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.08, 10), matWater);
-          tubWater.position.set(1.1, 0.74, 2.3);
+          // Cuba de templado con aros de hierro y agua animada realista
+          addCyl(0.54, 0.46, 0.82, 12, 1.75, 0.82, 2.15, matOak, 1.2);
+          [0.62, 1.02].forEach(ry => {
+            const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.51, 0.025, 6, 14), matIron);
+            hoop.rotation.x = Math.PI * 0.5; hoop.position.set(1.75, ry, 2.15);
+            bGroup.add(hoop);
+          });
+          const tubWaterG = new THREE.CircleGeometry(0.46, 16);
+          tubWaterG.rotateX(-Math.PI * 0.5);
+          const tubWater = new THREE.Mesh(tubWaterG, createFountainWaterMaterial(0.18, 0.46));
+          tubWater.position.set(1.75, 1.18, 2.15);
           bGroup.add(tubWater);
-          const rackPostL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 0.14), matSignWood);
-          rackPostL.position.set(3.5, 0.75, 1.5);
-          const rackPostR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 0.14), matSignWood);
-          rackPostR.position.set(3.5, 0.75, 2.9);
-          const rackBar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.55), matSignWood);
-          rackBar.position.set(3.5, 1.32, 2.2);
-          bGroup.add(rackPostL, rackPostR, rackBar);
 
-          const worldForgePos = new THREE.Vector3(2.8, 2.5, 0.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY).add(new THREE.Vector3(x, y0, z));
+          // Armero de roble con 3 espadas forjadas + cartel colgante con herradura
+          addBox(0.14, 1.55, 0.14, 3.85, 1.18, 1.35, matTimber, 1.0);
+          addBox(0.14, 1.55, 0.14, 3.85, 1.18, 2.65, matTimber, 1.0);
+          addBox(0.12, 0.12, 1.42, 3.85, 1.65, 2.0, matTimber, 1.0);
+          addBox(0.14, 0.14, 1.42, 3.85, 0.52, 2.0, matTimber, 1.0);
+          [1.62, 2.0, 2.38].forEach(sz => {
+            addBox(0.05, 1.05, 0.11, 3.78, 1.15, sz, matIron, 1.0);
+            addBox(0.06, 0.08, 0.34, 3.78, 1.55, sz, matBronze, 1.0);
+          });
+          // Cartel colgante de hierro forjado en la esquina frontal
+          addBox(1.25, 0.08, 0.08, 4.95, 3.35, 3.25, matIron, 1.0);
+          const shoe = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 6, 12, Math.PI * 1.45), matIron);
+          shoe.position.set(5.25, 2.86, 3.25); shoe.rotation.z = -Math.PI * 0.22;
+          bGroup.add(shoe);
+
+          const worldForgePos = new THREE.Vector3(2.75, 2.4, -1.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY).add(new THREE.Vector3(x, y0, z));
           this.forgeLight.position.copy(worldForgePos);
           this.hasForge = true;
 
-          this.colliders.push({ type: 'box', minX: x - 4.8, maxX: x + 4.8, minZ: z - 4.5, maxZ: z + 4.5 });
+          this.colliders.push({ type: 'box', x, z, hx: 4.85, hz: 4.5, rot: rotY, h: 7.5, minX: x - 4.8, maxX: x + 4.9, minZ: z - 4.5, maxZ: z + 4.5 });
 
         } else if (type === 'tavern') {
-          const mainG = createDetailedWallGeometry(8.5, 6.0, 8.0);
-          const mainM = new THREE.Mesh(mainG, matAtlas);
-          mainM.position.y = 3.0; mainM.castShadow = mainM.receiveShadow = true;
-          bGroup.add(mainM);
+          // --- POSADA / TABERNA PBR (planta baja de piedra, planta alta en voladizo entramado, porche cubierto y chimenea) ---
+          addBox(9.6, 3.0, 9.8, 0, -1.1, 0.6, matDarkStone, 2.6);
+          addBox(9.1, 0.42, 8.6, 0, 0.21, 0.1, matStone, 2.4);
 
-          const roofM = new THREE.Mesh(createRoofShellGeometry(8.5, 8.0, 2.5, 0.6, 0.6, 0.22), getStyleStaticRoofMaterial());
-          roofM.position.y = 6.0; roofM.castShadow = true;
-          bGroup.add(roofM);
-          const roofTrimM = new THREE.Mesh(createRoofTrimGeometry(8.5, 8.0, 2.5, 0.6, 0.6, 0.22), matAtlas);
-          roofTrimM.position.y = 6.0; roofTrimM.castShadow = true;
-          bGroup.add(roofTrimM);
+          // Planta baja de piedra con zócalo + planta alta en voladizo (jetty) de revoco + entramado de vigas
+          addBox(8.4, 3.05, 7.8, 0, 1.92, 0, matStone, 2.6);
+          addBox(9.0, 3.15, 8.4, 0, 5.02, 0, matWall, 2.8);
+          addBox(9.18, 0.24, 8.58, 0, 3.46, 0, matTimber, 1.8); // viga carrera entre plantas
 
-          const porchG = new THREE.BoxGeometry(8.2, 0.25, 2.6);
-          mapUVBand(porchG, 0.0, 0.25);
-          const porchM = new THREE.Mesh(porchG, matAtlas);
-          porchM.position.set(0, 2.8, 5.0); porchM.castShadow = true;
-          bGroup.add(porchM);
-
-          const signM = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.12), matGlassGlow);
-          signM.position.set(3.2, 3.8, 5.2);
-          bGroup.add(signM);
-
-          // Mesas exteriores de taberna bajo el porche con jarras
-          [-2.1, 2.1].forEach(tx => {
-            const tblTop = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.14, 0.95), matSignWood);
-            tblTop.position.set(tx, 0.78, 5.0); tblTop.castShadow = true;
-            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.74, 0.78), matSignWood);
-            legL.position.set(tx - 0.68, 0.37, 5.0);
-            const legR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.74, 0.78), matSignWood);
-            legR.position.set(tx + 0.68, 0.37, 5.0);
-            const bench = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 0.36), matSignWood);
-            bench.position.set(tx, 0.44, 5.75);
-            const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.22, 6), matIron);
-            mug.position.set(tx + 0.35, 0.96, 4.92);
-            bGroup.add(tblTop, legL, legR, bench, mug);
+          // Entramado visto de vigas en la planta alta (pilares, travesaños y diagonales)
+          [-4.45, -2.2, 0, 2.2, 4.45].forEach(bx => {
+            addBox(0.22, 3.15, 0.18, bx, 5.02, 4.18, matTimber, 1.6);
+            addBox(0.22, 3.15, 0.18, bx, 5.02, -4.18, matTimber, 1.6);
+          });
+          [-4.15, -1.4, 1.4, 4.15].forEach(bz => {
+            addBox(0.18, 3.15, 0.22, -4.48, 5.02, bz, matTimber, 1.6);
+            addBox(0.18, 3.15, 0.22, 4.48, 5.02, bz, matTimber, 1.6);
+          });
+          addBox(9.16, 0.20, 0.20, 0, 6.50, 4.18, matTimber, 1.8);
+          addBox(9.16, 0.20, 0.20, 0, 6.50, -4.18, matTimber, 1.8);
+          // Diagonales decorativas de entramado en extremos frontales
+          [-3.35, 3.35].forEach(dx => {
+            addBox(0.16, 2.45, 0.14, dx, 5.02, 4.20, matTimber, 1.4, 0, 0, dx < 0 ? 0.58 : -0.58);
           });
 
-          this.colliders.push({ type: 'box', minX: x - 4.8, maxX: x + 4.8, minZ: z - 4.5, maxZ: z + 5.6 });
+          // Tejado a dos aguas de teja PBR + buhardilla frontal + chimenea de piedra
+          addGableRoof(9.0, 8.4, 2.85, 6.58, 0, 0, matWall, 0.65);
+          // Buhardilla acogedora
+          addBox(2.2, 1.65, 2.1, 0, 7.35, 2.65, matWall, 2.2);
+          addGableRoof(2.2, 2.1, 0.95, 8.15, 0, 2.65, matTimber, 0.35);
+          addWindow(0, 7.35, 3.72, 0, 0.95, 1.05, { shutters: true });
+          // Chimenea de piedra en el lateral derecho
+          addBox(1.35, 9.6, 1.35, -3.45, 5.0, -2.55, matStone, 2.0);
+          addBox(1.62, 0.26, 1.62, -3.45, 9.88, -2.55, matTrim, 1.4);
+
+          // Portal de entrada + ventanas cálidas con contraventanas y jardineras
+          addPortal(0, 0.42, 3.92, 0, 1.85, 2.55, true);
+          [-2.65, 2.65].forEach(wx => {
+            addWindow(wx, 1.95, 3.92, 0, 1.12, 1.25, { shutters: true, flowerBox: true });
+            addWindow(wx, 5.02, 4.22, 0, 1.12, 1.32, { shutters: true, flowerBox: true });
+          });
+          addWindow(0, 5.02, 4.22, 0, 1.15, 1.32, { shutters: true, flowerBox: true });
+          [-1.8, 1.8].forEach(wz => {
+            addWindow(-4.52, 5.02, wz, -Math.PI * 0.5, 1.05, 1.28, { shutters: true });
+            addWindow(4.52, 5.02, wz, Math.PI * 0.5, 1.05, 1.28, { shutters: true });
+          });
+
+          // Porche frontal cubierto con 4 pilares de madera sobre basas de piedra y cubierta inclinada de teja
+          const pZ = 6.05;
+          [-3.75, -1.35, 1.35, 3.75].forEach(px => {
+            addBox(0.42, 0.38, 0.42, px, 0.56, pZ, matTrim, 1.2);
+            addBox(0.24, 2.38, 0.24, px, 1.92, pZ, matTimber, 1.6);
+            addBox(0.14, 0.72, 0.14, px, 2.82, pZ - 0.24, matTimber, 1.2, 0.65, 0, 0);
+          });
+          addBox(8.2, 0.22, 0.24, 0, 3.12, pZ, matTimber, 1.8);
+          const porchRoofG = tileBoxUV(new THREE.BoxGeometry(8.6, 0.20, 2.75), 2.2);
+          const porchRoofM = new THREE.Mesh(porchRoofG, matRoof);
+          porchRoofM.position.set(0, 3.32, 5.05);
+          porchRoofM.rotation.x = 0.26;
+          porchRoofM.castShadow = porchRoofM.receiveShadow = true;
+          bGroup.add(porchRoofM);
+
+          // Cartel colgante de taberna con escuadra forjada y farol cálido junto a la puerta
+          addBox(1.45, 0.08, 0.08, 4.55, 3.85, 5.15, matIron, 1.0);
+          addBox(1.05, 0.78, 0.10, 4.92, 3.28, 5.15, matOak, 1.2);
+          addBox(0.18, 0.34, 0.18, 1.32, 2.65, 4.15, matGlassGlow, 1.0, 0, 0, 0, false);
+
+          // Mesas exteriores de roble bajo el porche, bancos, barriles de vino y jarras de bronce
+          [-2.55, 2.55].forEach(tx => {
+            addBox(1.85, 0.12, 0.92, tx, 0.86, 5.15, matOak, 1.4);
+            addBox(0.14, 0.44, 0.76, tx - 0.68, 0.60, 5.15, matTimber, 1.2);
+            addBox(0.14, 0.44, 0.76, tx + 0.68, 0.60, 5.15, matTimber, 1.2);
+            addBox(1.72, 0.10, 0.34, tx, 0.56, 5.82, matOak, 1.4);
+            addCyl(0.08, 0.09, 0.22, 8, tx + 0.32, 1.02, 5.08, matBronze, 1.0);
+          });
+          addCyl(0.38, 0.35, 0.88, 10, -4.15, 0.86, 4.55, matOak, 1.2);
+          addCyl(0.36, 0.34, 0.84, 10, -4.52, 0.84, 3.92, matOak, 1.2);
+
+          this.colliders.push({ type: 'box', x, z, hx: 4.9, hz: 5.45, rot: rotY, h: 9.0, minX: x - 4.9, maxX: x + 4.9, minZ: z - 4.6, maxZ: z + 6.3 });
 
         } else {
-          const guildG = new THREE.CylinderGeometry(4.2, 4.6, 9.5, 8);
-          mapUVBand(guildG, 0.25, 0.50);
-          const guildM = new THREE.Mesh(guildG, matAtlas);
-          guildM.position.y = 4.75; guildM.castShadow = guildM.receiveShadow = true;
-          bGroup.add(guildM);
+          // --- AYUNTAMIENTO / CASA CONSISTORIAL Y TORRE DEL RELOJ PBR (pórtico con arcos, balcón, reloj y chapitel) ---
+          addBox(10.8, 3.2, 10.2, 0, -1.1, 0.2, matDarkStone, 2.6);
+          addBox(10.2, 0.55, 9.6, 0, 0.28, 0.2, matStone, 2.4);
+          // Escalinata frontal noble
+          addBox(5.2, 0.20, 1.5, 0, 0.10, 5.35, matTrim, 2.0);
+          addBox(4.6, 0.20, 1.0, 0, 0.30, 5.10, matTrim, 2.0);
+          addBox(4.0, 0.20, 0.55, 0, 0.50, 4.88, matTrim, 2.0);
 
-          const domeG = new THREE.ConeGeometry(4.8, 4.2, 8);
-          mapConeRoofUV(domeG, 5, 2);
-          const domeM = new THREE.Mesh(domeG, getStyleStaticRoofMaterial());
-          domeM.position.y = 11.6; domeM.castShadow = true;
+          // Cuerpo consistorial de dos plantas: planta baja almohadillada en piedra, planta alta noble en revoco/sillar
+          addBox(9.4, 3.35, 8.2, 0, 2.22, -0.35, matStone, 2.6);
+          addBox(9.65, 0.32, 8.45, 0, 3.96, -0.35, matTrim, 2.2); // imposta de piedra
+          addBox(9.2, 3.45, 8.0, 0, 5.82, -0.35, matWall, 2.8);
+          addBox(9.6, 0.34, 8.4, 0, 7.62, -0.35, matTrim, 2.2);   // cornisa
+          addGableRoof(9.2, 8.0, 2.85, 7.75, 0, -0.35, matWall, 0.65);
+
+          // Pórtico delantero de 3 vanos con pilares de piedra y balcón consistorial superior con barandilla forjada
+          addPortal(0, 0.56, 3.78, 0, 2.15, 2.95, true);
+          [-3.2, -1.45, 1.45, 3.2].forEach(px => {
+            addBox(0.56, 3.35, 0.56, px, 2.22, 4.55, matTrim, 1.8);
+          });
+          addBox(7.2, 0.42, 1.45, 0, 4.02, 4.18, matTrim, 2.0); // losa del balcón
+          // Barandilla de hierro forjado del balcón
+          addBox(7.05, 0.09, 0.09, 0, 5.05, 4.82, matIron, 1.0);
+          addBox(0.09, 0.09, 1.25, -3.50, 5.05, 4.22, matIron, 1.0);
+          addBox(0.09, 0.09, 1.25, 3.50, 5.05, 4.22, matIron, 1.0);
+          for (let bx = -3.4; bx <= 3.45; bx += 0.48) {
+            addBox(0.05, 0.92, 0.05, bx, 4.58, 4.82, matIron, 1.0, 0, 0, 0, false);
+          }
+
+          // Ventanales nobles en ambas plantas y fachadas laterales + estandartes heráldicos
+          [-2.85, 0, 2.85].forEach(wx => {
+            addWindow(wx, 5.75, 3.68, 0, 1.18, 1.75, { stoneFrame: true });
+          });
+          [-2.6, 2.6].forEach(wx => {
+            addWindow(wx, 2.25, 3.78, 0, 1.05, 1.35, { stoneFrame: true });
+          });
+          [-2.0, 1.5].forEach(wz => {
+            addWindow(-4.62, 5.75, wz, -Math.PI * 0.5, 1.12, 1.65, { stoneFrame: true });
+            addWindow(4.62, 5.75, wz, Math.PI * 0.5, 1.12, 1.65, { stoneFrame: true });
+          });
+          [-3.2, 3.2].forEach(bx => {
+            addBox(0.75, 2.15, 0.06, bx, 5.55, 4.86, matBanner, 1.0);
+          });
+
+          // Torre octogonal del reloj integrada en la esquina trasera derecha
+          const tx = 3.15, tz = -2.85, th = 12.6;
+          addCyl(2.22, 2.48, th, 8, tx, 0.50 + th * 0.5, tz, matStone, 2.6);
+          addCyl(2.58, 2.42, 0.42, 8, tx, 0.50 + th, tz, matTrim, 2.0);
+          // Esfera del reloj monumental mirando hacia la calle frontal (+z)
+          const clockRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.11, 8, 20), matBronze);
+          clockRing.position.set(tx, 10.65, tz + 2.15);
+          bGroup.add(clockRing);
+          const clockDisc = new THREE.Mesh(new THREE.CircleGeometry(0.88, 20), matClockFace);
+          clockDisc.position.set(tx, 10.65, tz + 2.13);
+          bGroup.add(clockDisc);
+          // Chapitel octogonal de teja PBR + pináculo forjado (y cristal arcano discreto si cfg.hasMagic)
+          const domeG = new THREE.ConeGeometry(2.75, 4.6, 8);
+          mapConeRoofUV(domeG, 4, 2);
+          const domeM = new THREE.Mesh(domeG, matRoof);
+          domeM.position.set(tx, 0.50 + th + 2.5, tz); domeM.castShadow = true;
           bGroup.add(domeM);
+          addCyl(0.05, 0.12, 1.35, 6, tx, 0.50 + th + 5.25, tz, matBronze, 1.0);
+          if (this.cfg && this.cfg.hasMagic) {
+            const orbM = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), matMagicCrystal);
+            orbM.position.set(tx, 0.50 + th + 6.45, tz);
+            bGroup.add(orbM);
+            this.animatedCrystals.push({ mesh: orbM, baseY: 0.50 + th + 6.45, phase: x + z });
+          }
 
-          const orbM = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), matMagicCrystal);
-          orbM.position.y = 14.8;
-          bGroup.add(orbM);
-          this.animatedCrystals.push({ mesh: orbM, baseY: 14.8, phase: x + z });
+          this.colliders.push({ type: 'box', x, z, hx: 5.4, hz: 5.35, rot: rotY, h: 10.5, minX: x - 5.2, maxX: x + 5.6, minZ: z - 5.4, maxZ: z + 5.3 });
+        }
 
-          this.colliders.push({ type: 'circle', x: x, z: z, r: 4.6 });
+        // Podio de contención en sillería para edificios especiales situados sobre laderas (nunca quedan esquinas al aire)
+        {
+          const fp = type === 'temple' ? { hx: 5.5, hz: 7.0, oz: 0.4 }
+            : type === 'blacksmith' ? { hx: 5.4, hz: 4.8, oz: 0.2 }
+            : type === 'tavern' ? { hx: 5.0, hz: 5.8, oz: 0.6 }
+            : { hx: 5.4, hz: 5.2, oz: 0.2 };
+          const cosR = Math.cos(rotY), sinR = Math.sin(rotY);
+          let yMin = y0;
+          [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]].forEach(([sx, sz]) => {
+            const lx = sx * fp.hx, lz = fp.oz + sz * fp.hz;
+            const gy = this.getTerrainHeight(x + lx * cosR + lz * sinR, z - lx * sinR + lz * cosR);
+            if (gy < yMin) yMin = gy;
+          });
+          const drop = y0 - yMin;
+          if (drop > 0.55) {
+            const podH = drop + 1.05;
+            addBox(fp.hx * 2.08, podH, fp.hz * 2.08, 0, 0.06 - podH * 0.5, fp.oz, matDarkStone, 2.8);
+            addBox(fp.hx * 2.14, 0.26, fp.hz * 2.14, 0, 0.04, fp.oz, matTrim, 2.2);
+            // Contrafuertes angulares cuando el podio supera 1.1 m de altura
+            if (drop > 1.1) {
+              [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+                addBox(0.95, podH + 0.16, 0.95, sx * (fp.hx * 1.03), 0.06 - podH * 0.5, fp.oz + sz * (fp.hz * 1.03), matStone, 2.0);
+              });
+            }
+          }
         }
 
         group.add(bGroup);
@@ -3039,7 +4235,8 @@
         if (!paths.length) return [];
         const pieces = [];
         paths.forEach(path => {
-          this.splitAtRiver(cfg, path.points, cfg.roadWidth, roadsGroup, matAtlas).forEach(pc => pieces.push(pc));
+          const ruta = this.suavizarRutaPorPendiente(path.points, 0.205);
+          this.splitAtRiver(cfg, ruta, cfg.roadWidth, roadsGroup, matAtlas).forEach(pc => pieces.push(pc));
         });
         return pieces;
       }
@@ -3380,7 +4577,15 @@
                 }
 
                 if (tieneCasa) {
-                  const px = moved ? moved.x : casa.x, pz = moved ? moved.z : casa.z;
+                  let px = moved ? moved.x : casa.x, pz = moved ? moved.z : casa.z;
+                  if (!moved) {
+                    const evalS = this.evaluarSolarPendiente(px, pz, {
+                      sinRodeo: adosadas,
+                      checkOk: (nx, nz) => this.placementOk(nx, nz, null)
+                    });
+                    if (!evalS.ok) continue;
+                    px = evalS.x; pz = evalS.z;
+                  }
                   const hy = this.getTerrainHeight(px, pz);
                   const n = g.normal(lado.eje === 'u' ? lado.f : cm, lado.eje === 'u' ? cm : lado.f, lado.eje, lado.sgn);
                   houses.push({
@@ -3483,7 +4688,7 @@
         this.cfg = cfg;
         this.configurarRio(cfg);
         const edit = indexEdits(cfg);
-        this.editables = { houses: [], streets: [], walls: [], lamps: [] };
+        this.editables = { houses: [], streets: [], walls: [], lamps: [], specials: [], stalls: [], decor: [], trees: [], fences: [], rocks: [], hedges: [] };
         this.terrainMesh = null;
         const rng = new PRNG(cfg.seed);
         const styleObj = ARCHITECTURAL_STYLES[cfg.style] || ARCHITECTURAL_STYLES.l2_fantasy;
@@ -3905,56 +5110,349 @@
         });
         if (this.exitPaths.length) this.addExitSigns(roadsGroup, this.exitPaths);
 
-        // 4. GRAN PLAZA CENTRAL CON MOSAICO RADIAL ENRASADA Y MONUMENTO / GATEKEEPER
+        // 4. GRAN PLAZA CENTRAL PBR FOTOGRÁFICA ADAPTADA AL RELIEVE REAL DEL TERRENO Y FUENTE ESCULTÓRICA
         const plazaY = this.getTerrainHeight(0, 0);
-        const plazaDiscG = new THREE.CylinderGeometry(15.5, 16.4, 0.10, 48);
-        if (plazaDiscG.attributes && plazaDiscG.attributes.position && plazaDiscG.attributes.uv) {
-          const pPos = plazaDiscG.attributes.position;
-          const pNorm = plazaDiscG.attributes.normal;
-          const pUv = plazaDiscG.attributes.uv;
-          for (let vi = 0; vi < pPos.count; vi++) {
-            if (pNorm && pNorm.getY(vi) > 0.5) {
-              pUv.setXY(vi, 0.5 + pPos.getX(vi) / 31.6, 0.5 + pPos.getZ(vi) / 31.6);
-            } else {
-              pUv.setXY(vi, (Math.atan2(pPos.getZ(vi), pPos.getX(vi)) / (Math.PI * 2) + 0.5) * 8.0, pUv.getY(vi) * 0.15);
+        const plazaMatPbr = getStylePlazaMaterial(cfg);
+        {
+          // Malla polar subdividida (14 anillos × 64 sectores) que copia punto por punto la pendiente real del terreno
+          // evitando que la plaza quede plana/flotante o que el personaje se hunda bajo el adoquinado en laderas.
+          const rPlaza = 15.65;
+          const rSkirt = 16.45;
+          const rings = 14;
+          const segs = 64;
+          const totalRings = rings + 1; // +1 anillo exterior biselado que se funde en el suelo
+          const vCount = 1 + totalRings * segs;
+          const posArr = new Float32Array(vCount * 3);
+          const uvArr = new Float32Array(vCount * 2);
+          const idxArr = [];
+
+          // Centro (vértice 0)
+          posArr[0] = 0;
+          posArr[1] = this.getTerrainHeight(0, 0) + 0.044;
+          posArr[2] = 0;
+          uvArr[0] = 0;
+          uvArr[1] = 0;
+
+          for (let ri = 1; ri <= totalRings; ri++) {
+            const esBorde = ri === totalRings;
+            const rad = esBorde ? rSkirt : (rPlaza * (ri / rings));
+            const yOff = esBorde ? -0.16 : 0.042;
+            for (let si = 0; si < segs; si++) {
+              const ang = (si / segs) * Math.PI * 2;
+              const vx = Math.cos(ang) * rad;
+              const vz = Math.sin(ang) * rad;
+              const vy = this.getTerrainHeight(vx, vz) + yOff;
+              const vi = 1 + (ri - 1) * segs + si;
+              posArr[vi * 3] = vx;
+              posArr[vi * 3 + 1] = vy;
+              posArr[vi * 3 + 2] = vz;
+              uvArr[vi * 2] = vx / 3.6;
+              uvArr[vi * 2 + 1] = vz / 3.6;
             }
           }
-          pUv.needsUpdate = true;
-        }
-        const plazaDiscM = new THREE.Mesh(plazaDiscG, matPlaza.map ? matPlaza : matAtlas);
-        plazaDiscM.position.set(0, plazaY - 0.005, 0);
-        plazaDiscM.receiveShadow = true;
-        roadsGroup.add(plazaDiscM);
+          // Triángulos del abanico central
+          for (let si = 0; si < segs; si++) {
+            const next = (si + 1) % segs;
+            idxArr.push(0, 1 + next, 1 + si);
+          }
+          // Anillos concéntricos
+          for (let ri = 1; ri < totalRings; ri++) {
+            const rowA = 1 + (ri - 1) * segs;
+            const rowB = 1 + ri * segs;
+            for (let si = 0; si < segs; si++) {
+              const next = (si + 1) % segs;
+              const a = rowA + si, b = rowA + next;
+              const c = rowB + si, d = rowB + next;
+              idxArr.push(a, b, d, a, d, c);
+            }
+          }
 
+          const plazaDiscG = new THREE.BufferGeometry();
+          plazaDiscG.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+          plazaDiscG.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+          plazaDiscG.setIndex(idxArr);
+          plazaDiscG.computeVertexNormals();
+          const plazaDiscM = new THREE.Mesh(plazaDiscG, plazaMatPbr);
+          plazaDiscM.receiveShadow = true;
+          roadsGroup.add(plazaDiscM);
+        }
+
+        // Bordillo perimetral de sillares labrados adaptado al relieve real de la plaza (dejando pasos para las calles)
+        const matStoneTrim = getArchStoneMaterial('trim');
+        const matStoneFnt = getArchStoneMaterial('fountain');
+        const matStoneWet = getArchStoneMaterial('wet');
+        {
+          const curbSegs = 36;
+          const rCurb = 15.62;
+          const roadHalfGap = (cfg.roadWidth || 7.0) * 0.56 + 1.2;
+          const segDistPt = (px, pz, a, b) => {
+            const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+            const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / l2));
+            return Math.hypot(px - (a.x + dx * t), pz - (a.z + dz * t));
+          };
+          const cruzaCallePlaza = (px, pz) => {
+            if (this.exitPaths && this.exitPaths.length && this.distToExitPaths(px, pz) < roadHalfGap) return true;
+            const sts = (this.editables && this.editables.streets) || [];
+            for (let s = 0; s < sts.length; s++) {
+              const pts = sts[s].pts || [];
+              const hw = (sts[s].width || cfg.roadWidth || 7.0) * 0.56 + 0.9;
+              for (let k = 0; k < pts.length - 1; k++) {
+                if (segDistPt(px, pz, pts[k], pts[k + 1]) < hw) return true;
+              }
+            }
+            return false;
+          };
+          const arcW = (2 * Math.PI * rCurb / curbSegs) * 0.98;
+          const dAng = Math.PI / curbSegs;
+          for (let ci = 0; ci < curbSegs; ci++) {
+            const ang = (ci / curbSegs) * Math.PI * 2;
+            const cx = Math.cos(ang) * rCurb, cz = Math.sin(ang) * rCurb;
+            if (cruzaCallePlaza(cx, cz)) continue;
+            const yPrev = this.getTerrainHeight(Math.cos(ang - dAng) * rCurb, Math.sin(ang - dAng) * rCurb);
+            const yNext = this.getTerrainHeight(Math.cos(ang + dAng) * rCurb, Math.sin(ang + dAng) * rCurb);
+            const cy = this.getTerrainHeight(cx, cz);
+            const pitch = Math.atan2(yNext - yPrev, arcW);
+            // Bordillo enterrado 0.36 m hacia abajo para que nunca quede hueco en pendientes ni cortes
+            const bG = tileBoxUV(new THREE.BoxGeometry(0.64, 0.56, arcW + 0.08), 2.2);
+            const bM = new THREE.Mesh(bG, matStoneTrim);
+            bM.position.set(cx, cy - 0.08, cz);
+            bM.rotation.order = 'YXZ';
+            bM.rotation.y = -ang;
+            bM.rotation.x = -pitch;
+            bM.castShadow = bM.receiveShadow = true;
+            roadsGroup.add(bM);
+          }
+        }
+
+        // Fuente monumental de 3 niveles con piedra labrada PBR, basamento nivelador en pendiente y agua horizontal realista
+        if (!edit.removedDecor || !edit.removedDecor.has('fuente_central')) {
         const monumentGroup = new THREE.Group();
-        monumentGroup.position.set(0, plazaY + 0.045, 0);
-
-        const basinG = new THREE.CylinderGeometry(3.4, 3.8, 0.85, 16);
-        mapUVBand(basinG, 0.25, 0.50);
-        const basinM = new THREE.Mesh(basinG, matAtlas);
-        basinM.position.y = 0.42; basinM.castShadow = true;
-        monumentGroup.add(basinM);
-
-        const waterDisk = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, 0.7, 16), matWater);
-        waterDisk.position.y = 0.48;
-        monumentGroup.add(waterDisk);
-
-        const pedestalG = new THREE.CylinderGeometry(0.7, 1.1, 3.2, 8);
-        mapUVBand(pedestalG, 0.25, 0.50);
-        const pedestalM = new THREE.Mesh(pedestalG, matAtlas);
-        pedestalM.position.y = 1.6; pedestalM.castShadow = true;
-        monumentGroup.add(pedestalM);
-
-        if (cfg.hasMagic) {
-          const crystalG = new THREE.OctahedronGeometry(1.35, 0);
-          const crystalM = new THREE.Mesh(crystalG, matMagicCrystal);
-          crystalM.position.y = 4.5;
-          monumentGroup.add(crystalM);
-          this.animatedCrystals.push({ mesh: crystalM, baseY: 4.5, phase: 0 });
+        let yMinFnt = plazaY, yMaxFnt = plazaY;
+        for (let fi = 0; fi < 8; fi++) {
+          const fa = (fi / 8) * Math.PI * 2;
+          const fy = this.getTerrainHeight(Math.cos(fa) * 4.85, Math.sin(fa) * 4.85);
+          if (fy < yMinFnt) yMinFnt = fy;
+          if (fy > yMaxFnt) yMaxFnt = fy;
         }
-        this.plazaLight.position.set(0, plazaY + 6.0, 0);
-        this.colliders.push({ type: 'circle', x: 0, z: 0, r: 3.8 });
+        const yFnt = Math.max(plazaY + 0.04, yMaxFnt - 0.06);
+        monumentGroup.position.set(0, yFnt, 0);
+
+        // Pedestal octogonal de sillería en ladera: mantiene los vasos de agua siempre horizontales sin esquinas flotando
+        const fntDrop = yFnt - yMinFnt;
+        if (fntDrop > 0.08) {
+          const pedH = fntDrop + 0.52;
+          const pedG = tileBoxUV(new THREE.CylinderGeometry(4.82, 5.05, pedH, 8), 2.4);
+          const pedM = new THREE.Mesh(pedG, getArchStoneMaterial('stone'));
+          pedM.position.y = -pedH * 0.5 + 0.02;
+          pedM.castShadow = pedM.receiveShadow = true;
+          monumentGroup.add(pedM);
+        }
+
+        // Basamento octogonal escalonado (2 peldaños labrados con rebaje para evitar flotación)
+        const step1G = tileBoxUV(new THREE.CylinderGeometry(4.65, 4.82, 0.26, 8), 2.4);
+        const step1M = new THREE.Mesh(step1G, matStoneTrim);
+        step1M.position.y = 0.06; step1M.castShadow = step1M.receiveShadow = true;
+        monumentGroup.add(step1M);
+        const step2G = tileBoxUV(new THREE.CylinderGeometry(4.12, 4.24, 0.22, 8), 2.4);
+        const step2M = new THREE.Mesh(step2G, matStoneTrim);
+        step2M.position.y = 0.26; step2M.castShadow = step2M.receiveShadow = true;
+        monumentGroup.add(step2M);
+
+        // Vaso octogonal de piedra con suelo húmedo interior, muretes gruesos, pilastras y albardilla moldurada
+        const rPila = 3.48;
+        const yPilaBase = 0.36;
+        const hPila = 0.92;
+        const vasoFondoG = tileBoxUV(new THREE.CylinderGeometry(rPila - 0.18, rPila - 0.14, 0.16, 8), 1.8);
+        const vasoFondoM = new THREE.Mesh(vasoFondoG, matStoneWet);
+        vasoFondoM.position.y = yPilaBase + 0.08; vasoFondoM.receiveShadow = true;
+        monumentGroup.add(vasoFondoM);
+
+        const segLen = 2 * rPila * Math.tan(Math.PI / 8) * 1.03;
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+          const rWall = rPila - 0.20;
+          const wx = Math.sin(a) * rWall, wz = Math.cos(a) * rWall;
+          const mG = tileBoxUV(new THREE.BoxGeometry(segLen, hPila, 0.42), 1.8);
+          const mM = new THREE.Mesh(mG, matStoneFnt);
+          mM.position.set(wx, yPilaBase + hPila * 0.5, wz);
+          mM.rotation.y = a; mM.castShadow = mM.receiveShadow = true;
+          monumentGroup.add(mM);
+
+          const albG = tileBoxUV(new THREE.BoxGeometry(segLen * 1.05, 0.16, 0.58), 1.6);
+          const albM = new THREE.Mesh(albG, matStoneTrim);
+          albM.position.set(wx, yPilaBase + hPila + 0.07, wz);
+          albM.rotation.y = a; albM.castShadow = albM.receiveShadow = true;
+          monumentGroup.add(albM);
+
+          // Pilastra esquinera de refuerzo en cada vértice del octógono
+          const ac = (i / 8) * Math.PI * 2;
+          const pilG = tileBoxUV(new THREE.BoxGeometry(0.42, hPila + 0.12, 0.42), 1.6);
+          const pilM = new THREE.Mesh(pilG, matStoneTrim);
+          pilM.position.set(Math.sin(ac) * (rPila + 0.02), yPilaBase + hPila * 0.52, Math.cos(ac) * (rPila + 0.02));
+          pilM.rotation.y = ac; pilM.castShadow = pilM.receiveShadow = true;
+          monumentGroup.add(pilM);
+        }
+
+        // Fuste escultórico central torneado (LatheGeometry) + taza media + taza superior + pináculo
+        const colPts = [
+          new THREE.Vector2(0.01, 0.0), new THREE.Vector2(0.96, 0.0), new THREE.Vector2(0.92, 0.28),
+          new THREE.Vector2(0.68, 0.46), new THREE.Vector2(0.56, 1.02), new THREE.Vector2(0.72, 1.38),
+          new THREE.Vector2(0.54, 1.68), new THREE.Vector2(1.48, 2.02), new THREE.Vector2(1.56, 2.24),
+          new THREE.Vector2(1.40, 2.26), new THREE.Vector2(1.26, 2.08), new THREE.Vector2(0.46, 1.98),
+          new THREE.Vector2(0.42, 2.65), new THREE.Vector2(0.50, 2.95), new THREE.Vector2(0.86, 3.22),
+          new THREE.Vector2(0.92, 3.38), new THREE.Vector2(0.78, 3.38), new THREE.Vector2(0.32, 3.24),
+          new THREE.Vector2(0.24, 3.78), new THREE.Vector2(0.32, 3.96), new THREE.Vector2(0.14, 4.28),
+          new THREE.Vector2(0.01, 4.42)
+        ];
+        const colLatheG = new THREE.LatheGeometry(colPts, 16);
+        tileBoxUV(colLatheG, 2.0);
+        const colLatheM = new THREE.Mesh(colLatheG, matStoneFnt);
+        colLatheM.position.y = yPilaBase + 0.08;
+        colLatheM.castShadow = colLatheM.receiveShadow = true;
+        monumentGroup.add(colLatheM);
+
+        // 4 surtidores de bronce en la taza media + 4 en la taza superior + boca superior
+        const yAguaMain = yPilaBase + hPila * 0.80;
+        const yAguaMid = yPilaBase + 2.24;
+        const yAguaTop = yPilaBase + 3.40;
+        const rImpMain = 2.06;
+        const rImpMid = 1.06;
+        const matStream = createFountainStreamMaterial();
+
+        for (let k = 0; k < 4; k++) {
+          const a = k * Math.PI * 0.5;
+          const ca = Math.cos(a), sa = Math.sin(a);
+
+          // Caño de bronce taza media -> vaso principal
+          const spMid = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 0.34, 8), matBronze);
+          spMid.position.set(ca * 1.48, yAguaMid - 0.10, sa * 1.48);
+          spMid.rotation.z = -ca * 1.32; spMid.rotation.x = sa * 1.32;
+          spMid.castShadow = true;
+          monumentGroup.add(spMid);
+
+          const curveMain = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(ca * 1.56, yAguaMid - 0.12, sa * 1.56),
+            new THREE.Vector3(ca * 1.84, yAguaMid - 0.24, sa * 1.84),
+            new THREE.Vector3(ca * (rImpMain - 0.04), (yAguaMid + yAguaMain) * 0.50, sa * (rImpMain - 0.04)),
+            new THREE.Vector3(ca * rImpMain, yAguaMain - 0.02, sa * rImpMain)
+          ]);
+          const jetMain = new THREE.Mesh(new THREE.TubeGeometry(curveMain, 14, 0.048, 6, false), matStream);
+          monumentGroup.add(jetMain);
+
+          // Caño de bronce taza superior -> taza media (rotados 45° para ritmo visual)
+          const a2 = a + Math.PI * 0.25;
+          const ca2 = Math.cos(a2), sa2 = Math.sin(a2);
+          const spTop = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.08, 0.24, 8), matBronze);
+          spTop.position.set(ca2 * 0.86, yAguaTop - 0.06, sa2 * 0.86);
+          spTop.rotation.z = -ca2 * 1.3; spTop.rotation.x = sa2 * 1.3;
+          monumentGroup.add(spTop);
+
+          const curveMid = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(ca2 * 0.90, yAguaTop - 0.08, sa2 * 0.90),
+            new THREE.Vector3(ca2 * 1.02, yAguaTop - 0.26, sa2 * 1.02),
+            new THREE.Vector3(ca2 * rImpMid, yAguaMid - 0.02, sa2 * rImpMid)
+          ]);
+          const jetMid = new THREE.Mesh(new THREE.TubeGeometry(curveMid, 12, 0.032, 6, false), matStream);
+          monumentGroup.add(jetMid);
+
+          // 4 penachos en arco desde el surtidor cimero hacia la taza superior
+          const curveCrown = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(0, yPilaBase + 4.46, 0),
+            new THREE.Vector3(ca * 0.22, yPilaBase + 4.92, sa * 0.22),
+            new THREE.Vector3(ca * 0.48, yPilaBase + 4.35, sa * 0.48),
+            new THREE.Vector3(ca * 0.56, yAguaTop - 0.02, sa * 0.56)
+          ]);
+          const jetCrown = new THREE.Mesh(new THREE.TubeGeometry(curveCrown, 12, 0.026, 6, false), matStream);
+          monumentGroup.add(jetCrown);
+        }
+
+        // Espejos de agua PBR realistas en el vaso principal, taza media y taza superior
+        const matFntWaterMain = createFountainWaterMaterial(rImpMain, rPila - 0.34);
+        const waterMainG = new THREE.CircleGeometry(rPila - 0.34, 32);
+        waterMainG.rotateX(-Math.PI * 0.5);
+        const waterMainM = new THREE.Mesh(waterMainG, matFntWaterMain);
+        waterMainM.position.y = yAguaMain;
+        monumentGroup.add(waterMainM);
+
+        const matFntWaterMid = createFountainWaterMaterial(rImpMid, 1.34);
+        const waterMidG = new THREE.CircleGeometry(1.34, 24);
+        waterMidG.rotateX(-Math.PI * 0.5);
+        const waterMidM = new THREE.Mesh(waterMidG, matFntWaterMid);
+        waterMidM.position.y = yAguaMid;
+        monumentGroup.add(waterMidM);
+
+        const waterTopG = new THREE.CircleGeometry(0.76, 20);
+        waterTopG.rotateX(-Math.PI * 0.5);
+        const waterTopM = new THREE.Mesh(waterTopG, matFntWaterMid);
+        waterTopM.position.y = yAguaTop;
+        monumentGroup.add(waterTopM);
+
+        // Partículas animadas de salpicadura y bruma fina en los 4 impactos + corona superior
+        {
+          const nDrops = 136;
+          const posArr = new Float32Array(nDrops * 3);
+          const meta = [];
+          const prD = new PRNG(((cfg && cfg.seed) || 77420) ^ 0x2c1b3c);
+          for (let i = 0; i < nDrops; i++) {
+            const isCrown = i >= 104;
+            const k = i % 4;
+            const baseAng = k * Math.PI * 0.5;
+            meta.push({
+              isCrown,
+              cx: isCrown ? 0 : Math.cos(baseAng) * rImpMain,
+              cz: isCrown ? 0 : Math.sin(baseAng) * rImpMain,
+              a: prD.next() * Math.PI * 2,
+              spd: isCrown ? (0.45 + prD.next() * 0.38) : (0.35 + prD.next() * 0.55),
+              vY: isCrown ? (1.45 + prD.next() * 0.85) : (0.95 + prD.next() * 0.78),
+              ph: prD.next(),
+              rate: 1.15 + prD.next() * 0.65
+            });
+          }
+          const dGeo = new THREE.BufferGeometry();
+          dGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+          const dMat = new THREE.PointsMaterial({
+            color: '#e6f9ff', size: 0.22, map: dropletTex,
+            transparent: true, opacity: 0.76, depthWrite: false, sizeAttenuation: true
+          });
+          const dPts = new THREE.Points(dGeo, dMat);
+          dPts.frustumCulled = false;
+          monumentGroup.add(dPts);
+          const animDrops = (elapsed) => {
+            const attr = dGeo.attributes.position;
+            const arr = attr.array;
+            for (let i = 0; i < nDrops; i++) {
+              const m = meta[i];
+              const u = (elapsed * m.rate + m.ph) % 1.0;
+              const y0 = m.isCrown ? (yPilaBase + 4.42) : (yAguaMain + 0.03);
+              const gAcc = m.isCrown ? 2.6 : 2.3;
+              const rHor = m.spd * u;
+              arr[i * 3] = m.cx + Math.cos(m.a) * rHor;
+              arr[i * 3 + 1] = Math.max(m.isCrown ? yAguaTop : yAguaMain, y0 + m.vY * u - 0.5 * gAcc * u * u);
+              arr[i * 3 + 2] = m.cz + Math.sin(m.a) * rHor;
+            }
+            attr.needsUpdate = true;
+          };
+          animDrops(0);
+          this.animatedFountains.push(animDrops);
+        }
+
+        // Corona ornamental de bronce (o cristal arcano sutil engastado en bronce si cfg.hasMagic)
+        const finialBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.22, 8), matBronze);
+        finialBase.position.y = yPilaBase + 4.44;
+        monumentGroup.add(finialBase);
+        if (cfg.hasMagic) {
+          const crystalG = new THREE.OctahedronGeometry(0.56, 0);
+          const crystalM = new THREE.Mesh(crystalG, matMagicCrystal);
+          crystalM.position.y = yPilaBase + 5.25;
+          monumentGroup.add(crystalM);
+          this.animatedCrystals.push({ mesh: crystalM, baseY: yPilaBase + 5.25, phase: 0 });
+        }
+
+        this.plazaLight.position.set(0, plazaY + 5.8, 0);
+        this.colliders.push({ type: 'circle', x: 0, z: 0, r: 4.55 });
+        this.editables.decor.push({ id: 'fuente_central', x: 0, z: 0, r: 4.8, label: 'Fuente central' });
         roadsGroup.add(monumentGroup);
+        }
 
         // 5. MURALLAS FORTIFICADAS CON ALMENAS, TORRES, PUERTAS ENCAJADAS Y PUENTES COLGANTES
         let wallGroup = null;
@@ -4536,13 +6034,25 @@
           { x:   0, z:  42, rot: Math.PI }
         ];
 
+        const SPECIAL_LABELS = {
+          temple: 'Templo / Iglesia',
+          blacksmith: 'Herrería',
+          tavern: 'Taberna',
+          guild: 'Gremio / Ayuntamiento'
+        };
         let builtSpecials = 0;
         for (let i = 0; i < Math.min(cfg.specialCount, specialSpots.length); i++) {
           const sp = specialSpots[i];
           if (cfg.hasRiver && Math.abs(sp.x - this.getRiverX(sp.z)) < RIVER_WIDTH * 1.1) continue;
           if (this.onExitCorridor(sp.x, sp.z, 9)) continue;
+          const spId = 'esp_' + i;
+          if (edit.removedSpecials && edit.removedSpecials.has(spId)) continue;
           const bType = specialTypes[i % specialTypes.length];
           this.buildSpecialBuilding(bType, sp.x, sp.z, sp.rot, specialsGroup);
+          this.editables.specials.push({
+            id: spId, type: bType, label: SPECIAL_LABELS[bType] || 'Edificio especial',
+            x: sp.x, z: sp.z, r: bType === 'temple' ? 7.4 : 6.2
+          });
           builtSpecials++;
 
           const roadTargetX = Math.abs(sp.z) < 18 ? 0 : this.getMainRoadX(sp.z);
@@ -4563,16 +6073,28 @@
         const stalls = [];
         const barrels = [];
 
-        // Puestos de mercado en la plaza: cfg.puestos (por defecto, sí salvo en los estilos con sinPuestos)
+        // Puestos de mercado artesanales PBR en la plaza: cfg.puestos (por defecto, sí salvo en estilos con sinPuestos)
+        const STALL_LABELS = [
+          'Puesto de frutas y especias',
+          'Puesto de panadería y provisiones',
+          'Puesto de telas y alfarería',
+          'Puesto de forja y pertrechos'
+        ];
         const conPuestos = cfg.puestos != null ? !!cfg.puestos : !styleObj.sinPuestos;
         if (cfg.hasProps && conPuestos) {
-          for (let i = 0; i < 6; i++) {
-            const ang = (i / 6) * Math.PI * 2 + 0.4;
+          const stallAngs = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+          for (let i = 0; i < stallAngs.length; i++) {
+            const stallId = 'puesto_' + i;
+            if (edit.removedStalls && edit.removedStalls.has(stallId)) continue;
+            const ang = stallAngs[i];
             const sx = Math.cos(ang) * 12.2;
             const sz = Math.sin(ang) * 12.2;
-            const sy = this.getTerrainHeight(0, 0) + 0.045;
-            stalls.push({ x: sx, y: sy, z: sz, rot: -ang + Math.PI / 2, color: i % 2 === 0 ? 0x8b5a2b : 0xa16207 });
-            barrels.push({ x: sx + 1.6, y: sy, z: sz + 0.8 });
+            if (this.exitPaths && this.exitPaths.length && this.distToExitPaths(sx, sz) < (cfg.roadWidth || 7.0) * 0.45 + 2.4) continue;
+            const sy = this.getTerrainHeight(sx, sz) + 0.045;
+            const themeIdx = i % 4;
+            const stItem = { id: stallId, x: sx, y: sy, z: sz, rot: -ang + Math.PI / 2, themeIdx, label: STALL_LABELS[themeIdx] };
+            stalls.push(stItem);
+            this.editables.stalls.push({ id: stallId, x: sx, z: sz, r: 2.3, label: STALL_LABELS[themeIdx] });
           }
         }
 
@@ -4650,7 +6172,18 @@
                 const slot = lz + ':' + xOff;
                 const removed = edit.removedHouses.has(slot);
                 const moved = edit.movedHouses.get(slot);
-                const px = moved ? moved.x : hx, pz = moved ? moved.z : hz;
+                let px = moved ? moved.x : hx, pz = moved ? moved.z : hz;
+                let solarValido = true;
+                if (!moved && !removed) {
+                  const evalS = this.evaluarSolarPendiente(px, pz, {
+                    checkOk: (nx, nz) => Math.hypot(nx, nz) <= townRadius - 9 && Math.hypot(nx, nz) >= 23 && !this.onExitCorridor(nx, nz, cfg.roadWidth * 0.5 + 5)
+                  });
+                  if (!evalS.ok) {
+                    solarValido = false;
+                  } else {
+                    px = evalS.x; pz = evalS.z;
+                  }
+                }
                 const hy = this.getTerrainHeight(px, pz);
 
                 const house = {
@@ -4667,7 +6200,7 @@
 
                 const doorDirX = Math.sin(hRot);
                 const doorDirZ = Math.cos(hRot);
-                if (!removed) {
+                if (!removed && solarValido) {
                   houses.push(house);
 
                   if (houses.length === 1) {
@@ -4676,6 +6209,7 @@
 
                   this.colliders.push({
                     type: 'box', house: true, id: slot,
+                    x: px, z: pz, hx: 3.55 * house.wScale, hz: 3.85 * house.dScale, rot: hRot, h: 3.0 + floors * 3.0,
                     minX: px - 3.6, maxX: px + 3.6,
                     minZ: pz - 3.9, maxZ: pz + 3.9
                   });
@@ -4687,11 +6221,11 @@
                   addStreet('acceso-' + slot, pathPts, 2.2, 0.030);
                 }
 
-                if (cfg.hasProps && rng.next() > 0.45 && !removed) {
+                if (cfg.hasProps && rng.next() > 0.45 && !removed && solarValido) {
                   barrels.push({ x: px + doorDirX * 3.8 + 1.5, y: this.getTerrainHeight(px + doorDirX * 3.8 + 1.5, pz), z: pz });
                 }
 
-                if (!removed) {
+                if (!removed && solarValido) {
                   addFrontEnclosure(slot, px, pz, hRot, new PRNG((cfg.seed ^ hashStr('fe:' + slot)) >>> 0));
                 }
               } else if (rng.next() * 100 <= cfg.treeDensity) {
@@ -4741,6 +6275,7 @@
           });
           this.colliders.push({
             type: 'box', house: true, id: ad.id,
+            x: px, z: pz, hx: 3.6, hz: 3.9, rot: hRot, h: 3.0 + floors * 3.0,
             minX: px - 3.6, maxX: px + 3.6,
             minZ: pz - 3.9, maxZ: pz + 3.9
           });
@@ -4949,59 +6484,120 @@
           const dCauceDecor = this.riverCauce || 9.0;
           const waterSurfaceY = -0.65;
 
-          // Bancas en los cuatro cuadrantes de la plaza mirando a la fuente
-          diagAngs.forEach(ang => {
-            const bx = Math.cos(ang) * 11.4, bz = Math.sin(ang) * 11.4;
+          // Bancos señoriales de piedra labrada y roble con respaldo en los 4 cuadrantes mirando a la fuente
+          const matBenchWood = getWoodMaterialById(archCfg.woodAlt || 't01', '#d8c2a6');
+          const matBenchStone = getArchStoneMaterial('trim');
+          diagAngs.forEach((ang, idx) => {
+            const bx = Math.cos(ang) * 7.45, bz = Math.sin(ang) * 7.45;
             if (onExitDecor(bx, bz)) return;
+            const bId = 'banca_' + idx;
+            if (edit.removedDecor && edit.removedDecor.has(bId)) return;
             const by = this.getTerrainHeight(bx, bz);
+            const bRot = -ang + Math.PI * 0.5;
+            const cosB = Math.cos(bRot), sinB = Math.sin(bRot);
+            const yL = this.getTerrainHeight(bx - 0.95 * cosB, bz + 0.95 * sinB);
+            const yR = this.getTerrainHeight(bx + 0.95 * cosB, bz - 0.95 * sinB);
+            const yBTop = Math.max(by, yL - 0.05, yR - 0.05) + 0.04;
+            const bDrop = Math.max(0.18, yBTop - Math.min(by, yL, yR) + 0.24);
             const gBanca = new THREE.Group();
-            gBanca.position.set(bx, by, bz);
-            gBanca.rotation.y = -ang + Math.PI * 0.5;
-            const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.14, 0.62), matSignWood);
-            seat.position.y = 0.50; seat.castShadow = true;
-            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.48, 0.56), matAtlas);
-            legL.position.set(-0.82, 0.24, 0);
-            const legR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.48, 0.56), matAtlas);
-            legR.position.set(0.82, 0.24, 0);
-            gBanca.add(seat, legL, legR);
+            gBanca.position.set(bx, yBTop, bz);
+            gBanca.rotation.y = bRot;
+            // Dos listones de asiento y dos de respaldo en madera PBR
+            [-0.16, 0.14].forEach(sz => {
+              const slat = new THREE.Mesh(tileBoxUV(new THREE.BoxGeometry(2.35, 0.09, 0.24), 1.4), matBenchWood);
+              slat.position.set(0, 0.48, sz); slat.castShadow = slat.receiveShadow = true;
+              gBanca.add(slat);
+            });
+            [0.72, 0.96].forEach(sy => {
+              const back = new THREE.Mesh(tileBoxUV(new THREE.BoxGeometry(2.35, 0.16, 0.07), 1.4), matBenchWood);
+              back.position.set(0, sy, 0.30); back.rotation.x = -0.14; back.castShadow = true;
+              gBanca.add(back);
+            });
+            // Soportes de piedra tallada alargados hasta el suelo en pendiente + herrajes de hierro forjado
+            [-0.88, 0.88].forEach(lx => {
+              const foot = new THREE.Mesh(tileBoxUV(new THREE.BoxGeometry(0.30, bDrop + 0.12, 0.66), 1.2), matBenchStone);
+              foot.position.set(lx, 0.06 - bDrop * 0.5, 0.02); foot.castShadow = foot.receiveShadow = true;
+              const leg = new THREE.Mesh(tileBoxUV(new THREE.BoxGeometry(0.22, 0.44, 0.56), 1.2), matBenchStone);
+              leg.position.set(lx, 0.26, 0.0); leg.castShadow = leg.receiveShadow = true;
+              const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 0.06), matIron);
+              arm.position.set(lx, 0.72, 0.29); arm.rotation.x = -0.14;
+              gBanca.add(foot, leg, arm);
+            });
             specialsGroup.add(gBanca);
+            this.editables.decor.push({ id: bId, x: bx, z: bz, r: 1.65, label: 'Banco de plaza' });
+            this.colliders.push({ type: 'box', x: bx, z: bz, hx: 1.22, hz: 0.44, rot: bRot, h: 1.1 });
           });
 
-          // Braseros de hierro encendidos en los bordes de la plaza
-          if (styleKey === 'fortified' || styleKey === 'dwarven' || styleKey === 'l2_fantasy' || styleKey === 'european') {
-            diagAngs.forEach(ang => {
-              const bx = Math.cos(ang) * 14.3, bz = Math.sin(ang) * 14.3;
-              if (onExitDecor(bx, bz)) return;
-              const by = this.getTerrainHeight(bx, bz);
-              const gBr = new THREE.Group();
-              gBr.position.set(bx, by, bz);
-              const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 0.45, 8), matIron);
-              base.position.y = 0.22; base.castShadow = true;
-              const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 0.78, 8), matIron);
-              stem.position.y = 0.82;
-              const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.28, 0.36, 8), matIron);
-              bowl.position.y = 1.32;
-              const glow = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 6), matGlassGlow);
-              glow.position.y = 1.46;
-              gBr.add(base, stem, bowl, glow);
-              specialsGroup.add(gBr);
+          // Jardineras octogonales de piedra y faroles señoriales / braseros flanqueando las entradas de la plaza
+          const planterKey = 'planterLeaf:' + styleKey;
+          let matPlanterLeaf = extraMatCache.get(planterKey);
+          if (!matPlanterLeaf) {
+            matPlanterLeaf = new THREE.MeshStandardMaterial({
+              color: styleKey === 'andaluz' ? '#4f7333' : (styleKey === 'elven' ? '#2c8c6c' : '#3d6338'),
+              roughness: 0.86, metalness: 0.02
             });
+            extraMatCache.set(planterKey, matPlanterLeaf);
           }
+          const esEstiloBrasero = (styleKey === 'fortified' || styleKey === 'dwarven');
+          const entryAngs = [0.40, Math.PI * 0.5 + 0.40, Math.PI + 0.40, Math.PI * 1.5 + 0.40];
+          entryAngs.forEach((ang, idx) => {
+            const bx = Math.cos(ang) * 14.0, bz = Math.sin(ang) * 14.0;
+            if (onExitDecor(bx, bz)) return;
+            const cId = 'esq_' + idx;
+            if (edit.removedDecor && edit.removedDecor.has(cId)) return;
+            const by = this.getTerrainHeight(bx, bz);
+            const gCor = new THREE.Group();
+            gCor.position.set(bx, by + 0.04, bz);
+            // Zócalo enterrado -0.45 m para anclaje sólido en plazas con pendiente
+            const subPed = new THREE.Mesh(tileBoxUV(new THREE.CylinderGeometry(0.76, 0.84, 0.52, 8), 1.5), matBenchStone);
+            subPed.position.y = -0.24; subPed.castShadow = subPed.receiveShadow = true;
+            gCor.add(subPed);
+            if (esEstiloBrasero) {
+              const ped = new THREE.Mesh(tileBoxUV(new THREE.CylinderGeometry(0.56, 0.68, 0.92, 8), 1.4), matBenchStone);
+              ped.position.y = 0.46; ped.castShadow = ped.receiveShadow = true;
+              const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.34, 0.38, 8), matIron);
+              cup.position.y = 1.12; cup.castShadow = true;
+              const coal = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), matForgeEmber);
+              coal.scale.set(1.15, 0.58, 1.15); coal.position.y = 1.28;
+              gCor.add(ped, cup, coal);
+            } else {
+              // Jardinera octogonal de piedra con reborde, arbusto recortado y farol forjado contiguo
+              const mac = new THREE.Mesh(tileBoxUV(new THREE.CylinderGeometry(0.86, 0.76, 0.72, 8), 1.5), matBenchStone);
+              mac.position.y = 0.36; mac.castShadow = mac.receiveShadow = true;
+              const rim = new THREE.Mesh(tileBoxUV(new THREE.CylinderGeometry(0.94, 0.90, 0.14, 8), 1.5), matBenchStone);
+              rim.position.y = 0.74; rim.castShadow = true;
+              const arb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.68, 1), matPlanterLeaf);
+              arb.scale.set(1.08, 0.92, 1.08); arb.position.y = 1.18; arb.castShadow = true;
+              const arbTop = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), matPlanterLeaf);
+              arbTop.position.set(0.08 * (idx % 2 ? 1 : -1), 1.62, 0.05); arbTop.castShadow = true;
+              gCor.add(mac, rim, arb, arbTop);
 
-          // Ánforas de terracota y cajas junto a los puestos del mercado
-          if (styleKey === 'l2_fantasy' || styleKey === 'trade') {
-            stalls.forEach((s, idx) => {
-              if (idx % 2 !== 0) return;
-              const ax = s.x + Math.cos(s.rot) * 1.45, az = s.z - Math.sin(s.rot) * 1.45;
-              if (onExitDecor(ax, az)) return;
-              const ay = this.getTerrainHeight(ax, az);
-              const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.82, 8), matTerracotta);
-              jar.position.set(ax, ay + 0.41, az); jar.castShadow = true;
-              const jarNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.22, 8), matTerracotta);
-              jarNeck.position.set(ax, ay + 0.90, az);
-              specialsGroup.add(jar, jarNeck);
+              // Farol señorial de hierro forjado junto a la jardinera, apoyado en su cota real
+              const lx = -Math.sin(ang) * 1.45, lz = Math.cos(ang) * 1.45;
+              const lyOff = this.getTerrainHeight(bx + lx, bz + lz) - by;
+              const lPed = new THREE.Mesh(tileBoxUV(new THREE.CylinderGeometry(0.24, 0.32, 0.98, 8), 1.2), matBenchStone);
+              lPed.position.set(lx, lyOff + 0.26, lz); lPed.castShadow = true;
+              const lPost = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 3.1, 8), matIron);
+              lPost.position.set(lx, lyOff + 2.28, lz); lPost.castShadow = true;
+              const lGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 0.52, 6), matGlassGlow);
+              lGlass.position.set(lx, lyOff + 4.02, lz);
+              const lCap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.28, 6), matIron);
+              lCap.position.set(lx, lyOff + 4.40, lz); lCap.castShadow = true;
+              gCor.add(lPed, lPost, lGlass, lCap);
+            }
+            specialsGroup.add(gCor);
+            this.editables.decor.push({ id: cId, x: bx, z: bz, r: 1.9, label: esEstiloBrasero ? 'Brasero de plaza' : 'Jardinera y farol' });
+            this.colliders.push({ type: 'circle', x: bx, z: bz, r: 1.05, h: 2.6 });
+          });
+
+          // Puestos de mercado artesanales PBR con toldos tejidos, madera real, faroles y mercancías
+          stalls.forEach((s, idx) => {
+            this.buildMarketStall(s, s.themeIdx != null ? s.themeIdx : idx, specialsGroup);
+            this.colliders.push({
+              type: 'box', x: s.x, z: s.z, hx: 1.78, hz: 1.15, rot: s.rot, h: 2.9,
+              minX: s.x - 1.78, maxX: s.x + 1.78, minZ: s.z - 1.78, maxZ: s.z + 1.78
             });
-          }
+          });
 
           // Pilas de troncos y tocones de leñador en estilo frontera / bosque
           if (styleKey === 'frontier' || styleKey === 'european') {
@@ -5086,7 +6682,7 @@
         [bridgeGroup, roadsGroup, wallGroup, specialsGroup].forEach(grp => {
           if (!grp) return;
           let tieneHijos = false;
-          grp.traverse(o => { if (o !== grp && (o.isMesh || o.isSprite)) tieneHijos = true; });
+          grp.traverse(o => { if (o !== grp && (o.isMesh || o.isSprite || o.isPoints)) tieneHijos = true; });
           if (tieneHijos) { this.scene.add(grp); this.objects.push(grp); }
         });
 
@@ -5396,72 +6992,7 @@
         this.construirCasasMadera(maderas, HW, HD);
         this.construirCasasGLB(glbs, HW, HD, cfg);
 
-        const iStall = makeInstanced(stallG, matCloth, stalls.length);
         const iBarrel = makeInstanced(barrelG, matAtlas, barrels.length, { castShadow: false });
-
-        stalls.forEach((s, idx) => {
-          const sy = Number.isFinite(s.y) ? s.y : 0;
-          dPos.set(s.x, sy, s.z);
-          dQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.rot);
-          dScale.set(1, 1, 1);
-          dMat.compose(dPos, dQuat, dScale);
-          iStall.setMatrixAt(idx, dMat);
-          iStall.setColorAt(idx, new THREE.Color(s.color));
-        });
-
-        // Puestos de mercado GLB personalizados en el anillo cerca de los gurús
-        if (stalls.length > 0) {
-          const puestosGrupo = new THREE.Group();
-          puestosGrupo.name = 'PuestosMercadoGLB';
-          this.scene.add(puestosGrupo);
-          this.objects.push(puestosGrupo);
-
-          stalls.forEach((s, idx) => {
-            // Colisionador circular en el puesto aumentado un 20% (de 1.45 a 1.74)
-            this.colliders.push({ type: 'circle', x: s.x, z: s.z, r: 1.74 });
-
-            const ruta = MODELOS_PUESTOS[idx % MODELOS_PUESTOS.length];
-            const instanciarClon = (proto) => {
-              if (!proto) return;
-              try {
-                const clon = proto.clone(true);
-                const bbox = new THREE.Box3().setFromObject(clon);
-                const sz = new THREE.Vector3();
-                bbox.getSize(sz);
-                let escala = 1.0;
-                if (sz.y > 0.05) {
-                  escala = 2.70 / sz.y;
-                  clon.scale.set(escala, escala, escala);
-                }
-                const scaledBbox = new THREE.Box3().setFromObject(clon);
-                const yOffset = -scaledBbox.min.y;
-                const sy = Number.isFinite(s.y) ? s.y : 0;
-                clon.position.set(s.x, sy + yOffset, s.z);
-                clon.rotation.y = s.rot;
-                clon.traverse(child => {
-                  if (child.isMesh) {
-                    child.castShadow = true;
-                    child.receiveShadow = true;
-                  }
-                });
-                puestosGrupo.add(clon);
-                // Cuando los puestos GLB se agregan, se ocultan los puestos procedurales antiguos
-                if (iStall) iStall.visible = false;
-              } catch (e) {
-                console.warn('Error instanciando puesto GLB:', e);
-              }
-            };
-
-            if (cachePuestosGLB[ruta]) {
-              instanciarClon(cachePuestosGLB[ruta]);
-            } else {
-              cargarPuestoGLB(ruta, THREE).then(proto => {
-                if (proto) instanciarClon(proto);
-              }).catch(() => {});
-            }
-          });
-        }
-
         barrels.forEach((b, idx) => {
           dPos.set(b.x, b.y, b.z);
           dQuat.identity();
@@ -5550,6 +7081,10 @@
         this.editables.hedges = hedges.map(h => ({ id: h.id, x: h.x, z: h.z }));
         this.editables.trees = trees.map(t => ({ id: t.id, x: t.x, z: t.z }));
         this.editables.fences = fences.map(f => ({ id: f.id, x: f.x, z: f.z }));
+        // Colisionadores físicos de rocas, vallas y setos del pueblo
+        rocks.forEach(r => this.colliders.push({ type: 'circle', x: r.x, z: r.z, r: Math.max(0.55, 0.85 * (r.scale || 1)), h: 1.6 }));
+        fences.forEach(f => this.colliders.push({ type: 'box', x: f.x, z: f.z, hx: f.len ? f.len * 0.5 : 1.4, hz: 0.32, rot: f.rot || 0, h: 1.3 }));
+        hedges.forEach(h => this.colliders.push({ type: 'box', x: h.x, z: h.z, hx: h.len ? h.len * 0.5 : 1.25, hz: 0.55, rot: h.rot || 0, h: 1.25 }));
 
         const rockG = rockGeometry();
 
@@ -5654,7 +7189,7 @@
         const esferaPueblo = new THREE.Sphere(new THREE.Vector3(0, 12, 0), WORLD_SIZE * 0.68);
         const allInstanced = [
           iPlinth, iWall, iRoofTrim, ...roofMeshes, iGable, iWinGlass, iWinFrame, iDoor, iChim, iBalc,
-          iStall, iBarrel,
+          iBarrel,
           ...lampMeshes, iLightPool,
           ...this.treeLod.reduce((acc, g) => acc.concat([g.cerca.ramas, g.cerca.hojas, g.lejos.ramas, g.lejos.hojas, g.sil]), []), ...hedgeMeshes, iFence, iRock, iEdgePebble
         ];
@@ -5682,9 +7217,18 @@
       const tx = createAtlasAndRoadTextures(styleObj);
       matAtlas.map = tx.atlasTex;
       matAtlas.bumpMap = tx.bumpTex;
+      const Rat = getRelieve();
+      if (Rat && tx.bumpTex && tx.bumpTex.image) {
+        const sAt = Rat.desdeCanvas(THREE, tx.bumpTex.image, { clave: 'atlas:' + styleKey, tam: 512, fuerza: 2.8, rugMin: 0.54, rugMax: 0.92 });
+        if (sAt) { matAtlas.normalMap = sAt.normalMap; matAtlas.normalScale = new THREE.Vector2(1.05, 1.05); matAtlas.roughnessMap = sAt.roughnessMap; matAtlas.roughness = 1.0; matAtlas.bumpMap = null; }
+      }
       matAtlas.needsUpdate = true;
       matRoad.map = tx.roadTex;
       matRoad.bumpMap = tx.roadBumpTex;
+      if (Rat && tx.roadBumpTex && tx.roadBumpTex.image) {
+        const sRd = Rat.desdeCanvas(THREE, tx.roadBumpTex.image, { clave: 'road:' + styleKey, tam: 256, fuerza: 3.4, rugMin: 0.52, rugMax: 0.92 });
+        if (sRd) { matRoad.normalMap = sRd.normalMap; matRoad.normalScale = new THREE.Vector2(1.2, 1.2); matRoad.roughnessMap = sRd.roughnessMap; matRoad.roughness = 1.0; matRoad.bumpMap = null; }
+      }
       matRoad.needsUpdate = true;
       matPlaza.map = tx.plazaTex;
       matPlaza.bumpMap = tx.plazaBumpTex;
@@ -5705,6 +7249,8 @@
       setLevels(a) {
         matGlassGlow.emissiveIntensity = a.glow;
         matWindowGlass.emissiveIntensity = a.window;
+        matWarmWindow.emissiveIntensity = Math.max(0.32, a.window * 0.95);
+        matRoseGlass.emissiveIntensity = Math.max(0.38, a.window * 1.05);
         matLightPool.opacity = a.pool;
         kitState.levels = { plaza: a.plaza, forge: a.forge };
         const poolVis = a.pool > 0.005;
@@ -5733,6 +7279,11 @@
         stoneTexCache.clear();
         stoneMatCache.forEach(m => { if (m) m.dispose(); });
         stoneMatCache.clear();
+        extraTexCache.forEach(t => { if (t) t.dispose(); });
+        extraTexCache.clear();
+        extraMatCache.forEach(m => { if (m) m.dispose(); });
+        extraMatCache.clear();
+        [matBronze, matWarmWindow, matForgeEmber, matRoseGlass, matClockFace].forEach(m => { if (m) m.dispose(); });
         kitGeos.forEach(g => g.dispose());
         kitGeos.clear();
         kitProto = null;

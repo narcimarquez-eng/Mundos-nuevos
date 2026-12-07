@@ -2,7 +2,7 @@
 // copiados de Creador-de-mundos-Rpg). Se carga solo cuando hay un pueblo cerca de la cámara.
 // El pueblo sigue el terreno del escenario (village.terrainBase), así casas, calles y murallas se apoyan en él.
 const SCRIPTS = [
-  ['js/casa-madera.js'], ['js/puestos-datos.js'], ['js/three-puente.js', 'module'], ['js/arboles.js', 'module'],
+  ['js/pbr-relieve.js'], ['js/casa-madera.js'], ['js/puestos-datos.js'], ['js/three-puente.js', 'module'], ['js/arboles.js', 'module'],
   ['js/pueblo-edits.js', 'module'], ['js/casas-glb.js'], ['js/village-core.js', 'module']
 ];
 let carga = null;
@@ -52,7 +52,11 @@ export function construirPueblo(V, el, grupo, alturaMundo, THREE, reservas) {
   pueblo.terrainBase = (lx, lz) => alturaMundo(el.x + lx * cr - lz * sr, el.z + lx * sr + lz * cr) - h0;
   const aLocal = q => { const dx = q.x - el.x, dz = q.z - el.z; return { x: dx * cr + dz * sr, z: -dx * sr + dz * cr }; };
   const res = (reservas || []).map(pol => ({ puntos: pol.map(aLocal) }));
-  pueblo.generate(Object.assign({}, cfg, { style: k.styleKey, hasRiver: false }, res.length ? { reservas: (cfg.reservas || []).concat(res) } : {}));
+  const cfgGen = Object.assign({}, cfg, { style: k.styleKey, hasRiver: false }, res.length ? { reservas: (cfg.reservas || []).concat(res) } : {});
+  if (cfg.edits && typeof window.PuebloEdits !== 'undefined' && cfg.edits.base === window.PuebloEdits.baseKey(cfg)) {
+    cfgGen.edits = { base: window.PuebloEdits.baseKey(cfgGen), ops: cfg.edits.ops };
+  }
+  pueblo.generate(cfgGen);
   if (pueblo.waterMesh) pueblo.waterMesh.visible = false;
   g.traverse(o => { if (o.isMesh) { o.receiveShadow = true; } });
   return { pueblo, grupo: g, destroy() { try { pueblo.destroy(); } catch (e) { /* nada */ } grupo.remove(g); } };

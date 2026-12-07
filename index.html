@@ -146,9 +146,21 @@
     </form>
   </dialog>
 
+  <!-- Estudio de Pueblos integrado (sin salir del editor) -->
+  <div id="estudio-pueblos" class="estudio-pueblos" hidden>
+    <div class="estudio-pueblos-barra">
+      <div class="estudio-pueblos-titulo">🏘 Estudio de Pueblos <span id="estudio-pueblos-nombre"></span></div>
+      <div class="estudio-pueblos-acciones">
+        <button type="button" id="estudio-pueblos-cerrar">✕ Cerrar sin guardar</button>
+      </div>
+    </div>
+    <iframe id="estudio-pueblos-frame" title="Creador de Pueblos integrado"></iframe>
+  </div>
+
   <input type="file" id="fichero-escenario" accept=".json,application/json" hidden>
   <input type="file" id="fichero-glb" accept=".glb,model/gltf-binary" multiple hidden>
 
+  <script src="js/pbr-relieve.js"></script>
   <script src="js/escenario-core.js"></script>
   <script src="js/rally-disenado.js"></script>
   <script src="js/pradera-atlas.js"></script>

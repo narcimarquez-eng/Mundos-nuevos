@@ -5,6 +5,7 @@
 //   lejos  → un impostor: una tarjeta que mira a la cámara con la foto del árbol hecha desde 8 ángulos
 // Cada 0,1 s se reparte cada árbol en su nivel y se descartan los que quedan fuera de la vista.
 import * as THREE from 'three';
+import { generarEspecieEzTreeAsync } from './arboles-ez.js';
 const rutaMundos = r => (typeof r === 'string' && r && !/^([a-z][a-z0-9+.-]*:|\/)/i.test(r) ? (globalThis.MUNDOS_BASE || '') : '') + r; // MUNDOS_BASE: carpeta de esta copia (p. ej. 'vendor/mundos/')
 
 // Distancias (m) de cambio de nivel y distancia máxima, por calidad
@@ -122,41 +123,65 @@ export class Vegetacion {
     this.sucio = true; this.t = 0;
     this.frustum = new THREE.Frustum(); this.mProy = new THREE.Matrix4();
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.eje = new THREE.Vector3(0, 1, 0);
+    this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
   }
 
   // --- Carga de una especie: geometrías normalizadas a 1 m de alto, materiales y foto para el impostor ---
   especie(id) {
     if (this.especies.has(id)) return this.especies.get(id);
-    const def = this.o.especies[id];
+    const [baseId, varStr] = String(id).split('#');
+    const variante = varStr ? (parseInt(varStr, 10) || 0) : 0;
+    const def = this.o.especies[baseId];
     const p = (async () => {
       if (!def) throw new Error('Especie desconocida: ' + id);
-      const gltf = await this.o.loader.loadAsync(rutaMundos(def.archivo));
-      gltf.scene.updateMatrixWorld(true);
-      const partes = {};
-      gltf.scene.traverse(o => { if (o.isMesh && /^(tronco|copa)(_medio)?$/.test(o.name)) partes[o.name] = o; });
-      if (!partes.tronco || !partes.copa) throw new Error(def.archivo + ': faltan los nodos «tronco» y «copa» (prepáralo con tools/preparar-arboles.mjs)');
       const geos = {};
-      for (const [n, m] of Object.entries(partes)) {
-        const g = aDecimal(m.geometry.clone()); g.applyMatrix4(m.matrixWorld);
-        if (!g.attributes.normal) g.computeVertexNormals();
-        geos[n] = g;
+      let matTronco, matCopa;
+      if (def.ezTree) {
+        const ez = await generarEspecieEzTreeAsync(def.ezTree, { variante });
+        geos.tronco = ez.tronco;
+        geos.copa = ez.copa;
+        if (ez.tronco_medio) geos.tronco_medio = ez.tronco_medio;
+        if (ez.copa_medio) geos.copa_medio = ez.copa_medio;
+        matTronco = ez.matTronco;
+        matCopa = ez.matCopa;
+      } else {
+        const gltf = await this.o.loader.loadAsync(rutaMundos(def.archivo));
+        gltf.scene.updateMatrixWorld(true);
+        const partes = {};
+        gltf.scene.traverse(o => { if (o.isMesh && /^(tronco|copa)(_medio)?$/.test(o.name)) partes[o.name] = o; });
+        if (!partes.tronco || !partes.copa) throw new Error(def.archivo + ': faltan los nodos «tronco» y «copa» (prepáralo con tools/preparar-arboles.mjs)');
+        for (const [n, m] of Object.entries(partes)) {
+          const g = aDecimal(m.geometry.clone()); g.applyMatrix4(m.matrixWorld);
+          if (!g.attributes.normal) g.computeVertexNormals();
+          geos[n] = g;
+        }
+        matTronco = partes.tronco.material.clone();
+        matCopa = partes.copa.material.clone();
       }
       const caja = new THREE.Box3();
       caja.union(new THREE.Box3().setFromBufferAttribute(geos.tronco.attributes.position));
       caja.union(new THREE.Box3().setFromBufferAttribute(geos.copa.attributes.position));
-      const alto = caja.max.y - caja.min.y, cx = (caja.min.x + caja.max.x) / 2, cz = (caja.min.z + caja.max.z) / 2;
-      for (const g of Object.values(geos)) { g.translate(-cx, -caja.min.y, -cz); g.scale(1 / alto, 1 / alto, 1 / alto); g.computeBoundingSphere(); }
-      const ancho = Math.max(caja.max.x - caja.min.x, caja.max.z - caja.min.z) / alto;
+      let alto, ancho;
+      if (def.ezTree) {
+        // EZ-Tree nace en (0,0,0) con faldón de raíz bajo y=0: mantener el tronco anclado exactamente en el suelo y centrado en XZ
+        alto = Math.max(0.01, caja.max.y);
+        for (const g of Object.values(geos)) { g.scale(1 / alto, 1 / alto, 1 / alto); g.computeBoundingSphere(); }
+        ancho = Math.max(Math.abs(caja.min.x), Math.abs(caja.max.x), Math.abs(caja.min.z), Math.abs(caja.max.z)) * 2 / alto;
+      } else {
+        alto = Math.max(0.01, caja.max.y - caja.min.y);
+        const cx = (caja.min.x + caja.max.x) / 2, cz = (caja.min.z + caja.max.z) / 2;
+        for (const g of Object.values(geos)) { g.translate(-cx, -caja.min.y, -cz); g.scale(1 / alto, 1 / alto, 1 / alto); g.computeBoundingSphere(); }
+        ancho = Math.max(caja.max.x - caja.min.x, caja.max.z - caja.min.z) / alto;
+      }
       normalesDeCopa([geos.copa, geos.copa_medio].filter(Boolean), 0.8);
-      const matTronco = partes.tronco.material.clone(), matCopa = partes.copa.material.clone();
       matCopa.alphaTest = Math.max(0.4, matCopa.alphaTest || 0.5); matCopa.transparent = false; matCopa.side = THREE.DoubleSide;
       matCopa.alphaToCoverage = true;
-      // Translucidez barata: las hojas brillan un poco con su propio color (se ven a contraluz y desde debajo)
-      matCopa.emissiveMap = matCopa.map; matCopa.emissive = new THREE.Color(1, 1, 1); matCopa.emissiveIntensity = 0.22 * this.luz.value;
+      // Translucidez barata: las hojas/pétalos brillan un poco con su propio color (se ven a contraluz y desde debajo)
+      matCopa.emissiveMap = matCopa.map; matCopa.emissive = new THREE.Color(1, 1, 1); matCopa.emissiveIntensity = (def.ezTree ? 0.28 : 0.22) * this.luz.value;
       this.materialesCopa = (this.materialesCopa || []).concat(matCopa);
       conViento(matTronco, this.viento, false); conViento(matCopa, this.viento, true);
       const esp = {
-        id, alto, ancho,
+        id, alto: def.alto || alto, ancho,
         cerca: [[geos.tronco, matTronco], [geos.copa, matCopa]],
         medio: [[geos.tronco_medio || geos.tronco, matTronco], [geos.copa_medio || geos.copa, matCopa]]
       };
@@ -234,10 +259,21 @@ export class Vegetacion {
       const col = new THREE.Color();
       arboles.forEach((a, i) => {
         const alto = a.alto > 0 ? a.alto : esp.alto;
-        this.v.set(a.x, a.y, a.z); this.q.setFromAxisAngle(this.eje, a.rot || 0); this.s.setScalar(alto);
+        const escXZ = a.escXZ > 0 ? a.escXZ : 1;
+        this.v.set(a.x, a.y, a.z);
+        if (a.tiltX || a.tiltZ) {
+          this._euler.set(a.tiltX || 0, a.rot || 0, a.tiltZ || 0);
+          this.q.setFromEuler(this._euler);
+        } else {
+          this.q.setFromAxisAngle(this.eje, a.rot || 0);
+        }
+        this.s.set(alto * escXZ, alto, alto * escXZ);
         this.m4.compose(this.v, this.q, this.s).toArray(est.mat, i * 16);
-        est.esf[i * 4] = a.x; est.esf[i * 4 + 1] = a.y + alto * 0.5; est.esf[i * 4 + 2] = a.z; est.esf[i * 4 + 3] = alto * Math.max(0.55, esp.ancho * 0.6);
-        col.setScalar(a.tinte || 1); col.toArray(est.col, i * 3);
+        est.esf[i * 4] = a.x; est.esf[i * 4 + 1] = a.y + alto * 0.5; est.esf[i * 4 + 2] = a.z;
+        est.esf[i * 4 + 3] = alto * Math.max(0.55, esp.ancho * 0.6 * Math.max(1, escXZ));
+        if (a.color) col.set(a.color).multiplyScalar(a.tinte || 1);
+        else col.setScalar(a.tinte || 1);
+        col.toArray(est.col, i * 3);
       });
     }
     this._repartir(this._ultimaCamara);

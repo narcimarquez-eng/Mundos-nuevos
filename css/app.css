@@ -261,4 +261,112 @@ body.en-prueba #vista { left: 0; right: 0; bottom: 0; }
 .boveda-grid input, .boveda-grid select { width: 100%; padding: 4px 6px; font-size: 12px; }
 .boveda-suelo { grid-column: 1 / -1; }
 
+/* --- Paleta directa de casas del Creador de Pueblos y Estudio integrado --- */
+.casas-cat {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--tenue);
+  margin: 10px 0 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.casas-paleta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 4px;
+}
+.casas-paleta button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 7px;
+  text-align: left;
+  background: var(--panel2);
+  border: 1px solid var(--borde);
+  border-radius: 7px;
+  min-width: 0;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.casas-paleta button:hover {
+  border-color: var(--acento);
+  background: #273241;
+}
+.casas-paleta button.activa {
+  border-color: var(--acento);
+  background: #362e1f;
+  box-shadow: 0 0 0 1px var(--acento);
+}
+.casas-paleta button .ico {
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.casas-paleta button .txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.casas-paleta button .txt b {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.casas-paleta button .txt small {
+  font-size: 10px;
+  color: var(--tenue);
+}
 
+.estudio-pueblos {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: #0d121a;
+}
+.estudio-pueblos[hidden] {
+  display: none !important;
+}
+.estudio-pueblos-barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: #141b25;
+  border-bottom: 1px solid var(--borde);
+  flex-shrink: 0;
+}
+.estudio-pueblos-titulo {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f4d38b;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.estudio-pueblos-titulo span {
+  font-weight: 500;
+  color: var(--texto);
+  opacity: 0.85;
+}
+.estudio-pueblos-acciones {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#estudio-pueblos-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #0d121a;
+  display: block;
+}

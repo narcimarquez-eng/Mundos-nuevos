@@ -220,13 +220,43 @@ const rutaMundos = r => (typeof r === 'string' && r && !/^([a-z][a-z0-9+.-]*:|\/
     if (matVarCache.has(clave)) return matVarCache.get(clave);
 
     const T = texturas(THREE);
+    const R = (typeof window !== 'undefined' && window.PBRRelieve) ? window.PBRRelieve : null;
+    const matPbr = (tex, fallbackMap, fallbackBump, color, opts) => {
+      const m = new THREE.MeshStandardMaterial({
+        map: tex || fallbackMap || null,
+        bumpMap: (!R && (tex || fallbackBump)) ? (tex || fallbackBump) : null,
+        bumpScale: opts.bump || 0.12,
+        color,
+        roughness: opts.roughness != null ? opts.roughness : 0.82,
+        metalness: opts.metalness != null ? opts.metalness : 0.04,
+        side: THREE.DoubleSide
+      });
+      if (R && (tex || fallbackMap)) {
+        R.aplicarRelieveFoto(THREE, m, tex || fallbackMap, {
+          fuerza: opts.fuerza || 2.8,
+          escala: opts.escala || 1.0,
+          rugMin: opts.rugMin != null ? opts.rugMin : 0.56,
+          rugMax: opts.rugMax != null ? opts.rugMax : 0.94,
+          env: 0.95
+        });
+      }
+      return m;
+    };
+
     const baseComun = matCache || (matCache = {
-      piedra: new THREE.MeshLambertMaterial({ map: T.piedra || null, bumpMap: T.piedraBump || null, bumpScale: 0.22, side: THREE.DoubleSide }),
-      cristal: new THREE.MeshStandardMaterial({ color: 0xffd08a, emissive: 0xffa040, emissiveIntensity: 0.9, roughness: 0.2 }),
-      hierro: new THREE.MeshLambertMaterial({ color: 0x2b2b2b, side: THREE.DoubleSide }),
+      piedra: matPbr(null, T.piedra, T.piedraBump, 0xffffff, { fuerza: 3.4, escala: 1.15, rugMin: 0.62, rugMax: 0.95 }),
+      cristal: new THREE.MeshStandardMaterial({ color: 0xffd08a, emissive: 0xffa040, emissiveIntensity: 0.9, roughness: 0.18, metalness: 0.25 }),
+      hierro: (() => {
+        const m = new THREE.MeshStandardMaterial({ color: 0x2f343c, roughness: 0.42, metalness: 0.82, side: THREE.DoubleSide });
+        if (R) {
+          const mr = R.microRelieve(THREE, 'metal');
+          if (mr) { m.normalMap = mr.normalMap; m.normalScale = new THREE.Vector2(0.45, 0.45); m.roughnessMap = mr.roughnessMap; m.roughness = 0.85; }
+        }
+        return m;
+      })(),
       carbon: (() => {
         const fCarb = cargarFoto(THREE, 'assets/texturas/madera/t10.jpg');
-        return new THREE.MeshLambertMaterial({ map: fCarb || T.madera || null, bumpMap: fCarb || T.maderaBump || null, bumpScale: 0.14, color: fCarb ? 0xb5aba4 : 0x4a3d36, side: THREE.DoubleSide });
+        return matPbr(fCarb, T.madera, T.maderaBump, fCarb ? 0xb5aba4 : 0x4a3d36, { fuerza: 3.0, escala: 1.0, rugMin: 0.68, rugMax: 0.96 });
       })()
     });
 
@@ -237,42 +267,12 @@ const rutaMundos = r => (typeof r === 'string' && r && !/^([a-z][a-z0-9+.-]*:|\/
     const fTejas = cargarFoto(THREE, `assets/texturas/tejados/${tId}.jpg`);
 
     const set = {
-      madera: new THREE.MeshLambertMaterial({
-        map: fMadera || T.madera || null,
-        bumpMap: fMadera || T.maderaBump || null,
-        bumpScale: 0.11,
-        color: fMadera ? 0xf7f2ec : 0xffffff,
-        side: THREE.DoubleSide
-      }),
-      oscura: new THREE.MeshLambertMaterial({
-        map: fOscura || T.madera || null,
-        bumpMap: fOscura || T.maderaBump || null,
-        bumpScale: 0.11,
-        color: fOscura ? 0xb3a192 : 0x5a3a22,
-        side: THREE.DoubleSide
-      }),
-      troncos: new THREE.MeshLambertMaterial({
-        map: fTroncos || T.madera || null,
-        bumpMap: fTroncos || T.maderaBump || null,
-        bumpScale: 0.13,
-        color: fTroncos ? 0xf2e8dc : 0x8a6444,
-        side: THREE.DoubleSide
-      }),
-      puerta: new THREE.MeshLambertMaterial({
-        map: fPuerta || T.madera || null,
-        bumpMap: fPuerta || T.maderaBump || null,
-        bumpScale: 0.10,
-        color: fPuerta ? 0xd9cdb8 : 0x3f5a3c,
-        side: THREE.DoubleSide
-      }),
+      madera: matPbr(fMadera, T.madera, T.maderaBump, fMadera ? 0xf7f2ec : 0xffffff, { fuerza: 2.8, escala: 1.0, rugMin: 0.56, rugMax: 0.92 }),
+      oscura: matPbr(fOscura, T.madera, T.maderaBump, fOscura ? 0xb3a192 : 0x5a3a22, { fuerza: 2.9, escala: 1.05, rugMin: 0.60, rugMax: 0.93 }),
+      troncos: matPbr(fTroncos, T.madera, T.maderaBump, fTroncos ? 0xf2e8dc : 0x8a6444, { fuerza: 3.2, escala: 1.12, rugMin: 0.62, rugMax: 0.94 }),
+      puerta: matPbr(fPuerta, T.madera, T.maderaBump, fPuerta ? 0xd9cdb8 : 0x3f5a3c, { fuerza: 2.6, escala: 0.95, rugMin: 0.54, rugMax: 0.90 }),
       piedra: baseComun.piedra,
-      tejas: new THREE.MeshLambertMaterial({
-        map: fTejas || T.tejas || null,
-        bumpMap: fTejas || T.tejasBump || null,
-        bumpScale: 0.14,
-        color: 0xffffff,
-        side: THREE.DoubleSide
-      }),
+      tejas: matPbr(fTejas, T.tejas, T.tejasBump, 0xffffff, { fuerza: 3.5, escala: 1.25, rugMin: 0.48, rugMax: 0.88, metalness: 0.06 }),
       cristal: baseComun.cristal,
       hierro: baseComun.hierro,
       carbon: baseComun.carbon,

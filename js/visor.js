@@ -7,6 +7,7 @@ import {
   limpiarCachePolyHaven, crearOverlayComparador
 } from './escena-3d.js';
 import { ModoPrueba } from './modo-prueba.js';
+import { crearMundoAPI } from './api.js';
 
 const E = window.Escenario, A = window.Almacen;
 const $ = id => document.getElementById(id);
@@ -497,5 +498,12 @@ function mostrar(nuevo) {
   else { mostrar(E.crear({ plantilla: 'rally', semilla: 4242, nombre: 'Circuito de ejemplo' })); aviso('No hay escenarios guardados: se muestra uno de ejemplo'); }
 })();
 
-// Acceso para depurar desde la consola
+// Acceso público de API y depuración desde la consola / integraciones
 window.__visor = { get esc() { return esc; }, get escena() { return escena; }, camara, orbita, usarModo, mirada, THREE };
+crearMundoAPI({
+  modo: 'visor', E, A,
+  getEsc: () => esc,
+  getEscena: () => escena,
+  camara, orbita,
+  abrir: mostrar, usarModo
+});

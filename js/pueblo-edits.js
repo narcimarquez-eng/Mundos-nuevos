@@ -34,7 +34,10 @@
     'quitar-roca': 'Quitar roca',
     'añadir-roca': 'Poner roca',
     'quitar-seto': 'Quitar seto',
-    'añadir-seto': 'Poner seto'
+    'añadir-seto': 'Poner seto',
+    'quitar-especial': 'Quitar edificio especial',
+    'quitar-puesto': 'Quitar puesto de mercado',
+    'quitar-decor': 'Quitar elemento de plaza'
   };
 
   // Especies de árbol que se pueden poner a mano (modelos de js/arboles.js)
@@ -86,7 +89,10 @@
       removedRocks: new Set(),
       addedRocks: [],
       removedHedges: new Set(),
-      addedHedges: []
+      addedHedges: [],
+      removedSpecials: new Set(),
+      removedStalls: new Set(),
+      removedDecor: new Set()
     };
     (ops || []).forEach(op => {
       if (op.op === 'quitar-casa') idx.removedHouses.add(op.id);
@@ -120,6 +126,9 @@
       else if (op.op === 'añadir-roca') idx.addedRocks.push({ id: op.id, x: op.x, z: op.z, escala: op.escala || 1 });
       else if (op.op === 'quitar-seto') idx.removedHedges.add(op.id);
       else if (op.op === 'añadir-seto') idx.addedHedges.push({ id: op.id, x: op.x, z: op.z, rot: op.rot || 0 });
+      else if (op.op === 'quitar-especial') idx.removedSpecials.add(op.id);
+      else if (op.op === 'quitar-puesto') idx.removedStalls.add(op.id);
+      else if (op.op === 'quitar-decor') idx.removedDecor.add(op.id);
     });
     return idx;
   }
@@ -184,10 +193,12 @@
 
   // Elemento más cercano al punto (x, z) dentro de maxDist metros (posición en o.x, o.z)
   function pickNearest(list, x, z, maxDist) {
-    let best = null, bestD = maxDist;
+    if (!Array.isArray(list) || !list.length) return null;
+    let best = null, bestD = Infinity;
     list.forEach(o => {
       const d = Math.hypot(o.x - x, o.z - z);
-      if (d <= bestD) { bestD = d; best = o; }
+      const lim = o.r != null ? Math.max(maxDist, o.r) : maxDist;
+      if (d <= lim && d < bestD) { bestD = d; best = o; }
     });
     return best;
   }
@@ -207,6 +218,7 @@
 
   // Calle cuyo eje está más cerca del punto, si el punto cae sobre ella (mitad de la anchura + margen)
   function pickStreet(streets, x, z, margin) {
+    if (!Array.isArray(streets) || !streets.length) return null;
     const m = margin === undefined ? 1.0 : margin;
     let best = null, bestD = Infinity;
     streets.forEach(s => {
@@ -242,10 +254,70 @@
     return id.charAt(0) === 'n' && /^n\d+$/.test(id) ? 'Casa nueva' : 'Casa';
   }
 
+  // Selecciona el elemento editable más cercano en coordenadas locales del pueblo (para borrar o inspeccionar)
+  function pickAny(editables, x, z) {
+    if (!editables) return null;
+    // Prioridad: objetos de plaza y mobiliario -> edificios especiales y casas -> muralla -> calles
+    const st = pickNearest(editables.stalls, x, z, 2.6);
+    if (st) return { kind: 'puesto', id: st.id, x: st.x, z: st.z, r: st.r || 2.1, label: st.label || 'Puesto de mercado' };
+    // Decoración de plaza (bancos, jardineras, braseros, fuente central)
+    if (Array.isArray(editables.decor) && editables.decor.length) {
+      let bestDec = null, bestDecD = Infinity;
+      editables.decor.forEach(d => {
+        const dist = Math.hypot(d.x - x, d.z - z);
+        const rad = d.r || 2.0;
+        if (dist <= rad && dist < bestDecD) { bestDecD = dist; bestDec = d; }
+      });
+      if (bestDec) return { kind: 'decor', id: bestDec.id, x: bestDec.x, z: bestDec.z, r: bestDec.r || 1.8, label: bestDec.label || 'Elemento de plaza' };
+    }
+    const f = pickNearest(editables.lamps, x, z, 2.4);
+    if (f) return { kind: 'farola', id: f.id, x: f.x, z: f.z, r: 1.4, label: 'Farola' };
+    const tr = pickNearest(editables.trees, x, z, 2.6);
+    if (tr) return { kind: 'arbol', id: tr.id, x: tr.x, z: tr.z, r: 2.3, label: 'Árbol' };
+    const fe = pickNearest(editables.fences, x, z, 2.4);
+    if (fe) return { kind: 'valla', id: fe.id, x: fe.x, z: fe.z, r: 1.8, label: 'Tramo de valla' };
+    const ro = pickNearest(editables.rocks, x, z, 2.4);
+    if (ro) return { kind: 'roca', id: ro.id, x: ro.x, z: ro.z, r: 1.8, label: 'Roca' };
+    const se = pickNearest(editables.hedges, x, z, 2.4);
+    if (se) return { kind: 'seto', id: se.id, x: se.x, z: se.z, r: 1.8, label: 'Seto' };
+    if (Array.isArray(editables.specials) && editables.specials.length) {
+      let bestSp = null, bestSpD = Infinity;
+      editables.specials.forEach(sp => {
+        const dist = Math.hypot(sp.x - x, sp.z - z);
+        const rad = sp.r || 6.5;
+        if (dist <= rad && dist < bestSpD) { bestSpD = dist; bestSp = sp; }
+      });
+      if (bestSp) return { kind: 'especial', id: bestSp.id, x: bestSp.x, z: bestSp.z, r: bestSp.r || 6.2, label: bestSp.label || 'Edificio especial' };
+    }
+    const h = pickHouse(editables.houses, x, z, 4.8);
+    if (h) return { kind: 'casa', id: h.id, x: h.x, z: h.z, r: 4.4, label: houseLabel(h.id) };
+    const w = pickNearest(editables.walls, x, z, 5.8);
+    if (w) return { kind: 'muro', id: w.id, x: w.x, z: w.z, r: 4.5, label: 'Tramo de muralla ' + (w.id + 1) };
+    const cal = pickStreet(editables.streets, x, z, 1.0);
+    if (cal) return { kind: 'calle', id: cal.id, x: x, z: z, r: Math.max(2.2, (cal.width || 4) * 0.5), user: !!cal.user, street: cal, label: streetLabel(cal.id) };
+    return null;
+  }
+
+  function opForDelete(item) {
+    if (!item) return null;
+    if (item.kind === 'casa') return { op: 'quitar-casa', id: item.id };
+    if (item.kind === 'especial') return { op: 'quitar-especial', id: item.id };
+    if (item.kind === 'puesto') return { op: 'quitar-puesto', id: item.id };
+    if (item.kind === 'decor') return { op: 'quitar-decor', id: item.id };
+    if (item.kind === 'farola') return { op: 'quitar-farola', id: item.id };
+    if (item.kind === 'muro') return { op: 'quitar-muro', id: item.id };
+    if (item.kind === 'arbol') return { op: 'quitar-arbol', id: item.id };
+    if (item.kind === 'valla') return { op: 'quitar-valla', id: item.id };
+    if (item.kind === 'roca') return { op: 'quitar-roca', id: item.id };
+    if (item.kind === 'seto') return { op: 'quitar-seto', id: item.id };
+    if (item.kind === 'calle') return { op: 'quitar-calle', id: item.id };
+    return null;
+  }
+
   const api = {
     BASE_FIELDS, OP_NAMES, STREET_KINDS, baseKey, emptyEdits, activeOps, indexOps, nextId, nextAddedId,
     widthFor, curvePts, nearestOnPolyline, pickNode, pickNearest, TREE_SPECIES,
-    pickHouse, pickStreet, distToSegment, offsetPts, streetLabel, houseLabel
+    pickHouse, pickStreet, pickAny, opForDelete, distToSegment, offsetPts, streetLabel, houseLabel
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PuebloEdits = api;
