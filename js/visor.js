@@ -490,7 +490,10 @@ function mostrar(nuevo) {
 
 (async function arrancar() {
   redimensionar();
-  const id = new URLSearchParams(location.search).get('id') || localStorage.getItem('escenarios.actual');
+  // ?plantilla=desierto&semilla=7: abre una plantilla nueva sin guardarla (para probar)
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('plantilla') && E.PLANTILLAS[qs.get('plantilla')]) { mostrar(E.crear({ plantilla: qs.get('plantilla'), semilla: +qs.get('semilla') || 1, nombre: E.PLANTILLAS[qs.get('plantilla')].nombre })); return; }
+  const id = qs.get('id') || localStorage.getItem('escenarios.actual');
   let datos = null;
   try { if (id) datos = await A.cargarEscenario(id); } catch (e) { console.error(e); }
   if (!datos) { try { const l = await A.listar(); if (l[0]) datos = await A.cargarEscenario(l[0].id); } catch (e) { /* nada */ } }

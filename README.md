@@ -56,6 +56,8 @@ Todos los árboles individuales (`arbol`) y bosques (`bosque`) se renderizan med
   - Propiedades `semilla` y `variacion` (`0..1`) en `arbol` y `bosque`, giro y semilla automáticos al plantar y botón **«🎲 Nueva forma aleatoria»** en el panel de selección.
 - **Árboles con modelo `.glb`**: **Liquidámbar**, **Pinsapo**, **Pino piñonero** y **Palmera datilera** (`glb/arboles/`).
 - **Especies sencillas y mezcla automática por bioma**: roble, pino, abeto, palmera, abedul, árbol seco, cactus y `mixto`.
+- **Saguaro 3D (`js/saguaro.js`)**: la especie sencilla `cactus` (y el adorno `cactus`) es un saguaro torneado con 12 costillas, punta en cúpula, tres brazos que salen en curva y suben, y piel con textura dibujada (crestas claras, surcos oscuros, areolas con espinas y base seca). Los bosques de cactus no llevan hierba verde de sotobosque.
+- **Cactus y matorral del desierto (`js/matorral-desierto.js`)**: tarjetas con fotos de un atlas de 39 piezas (`assets/desierto/cactus-atlas.webp`, ver `assets/desierto/LEEME.md`) que crecen alrededor de la cámara junto con la pradera, en dos capas: plantas bajas (biznagas, agaves, aloes, matorral seco, tocones y brotes, hasta 45–100 m) y cactus grandes (saguaros, órganos, chollas y nopaleras, hasta 160–380 m). Salen en la **arena** de cualquier escenario (poco, sobre todo matorral seco) y, con **bioma desierto**, también en tierra, grava, hierba seca y arenisca, por manchas con claros; nunca en caminos, pueblos, lagos, agua, pendientes fuertes ni donde se pintó «Sin vegetación». El atlas se rehace con `python3 tools/preparar-atlas-cactus.py` desde `modelos-fuente/desierto/`. Para verlo: `visor.html?plantilla=desierto&semilla=5` (abre una plantilla sin guardarla).
 
 ### 5. Fotorrealismo en 5 Pilares, Cielo Dinámico y Clima
 - **5 pilares activables** (y **comparador interactivo en pantalla dividida** Antes/Después):
@@ -100,6 +102,7 @@ Todos los árboles individuales (`arbol`) y bosques (`bosque`) se renderizan med
 | `js/arboles-ez.js` | Motor procedural EZ-Tree (8 especies con texturas fotográficas PBR 1K en `assets/arboles/` + floración, 4 variantes de ramificación por especie y doble LOD). |
 | `js/vegetacion.js` | Instanciación GPU, LOD 3 niveles, impostores de 8 ángulos y viento para árboles `.glb` y `EZ-Tree`. |
 | `js/pradera.js` + `js/pradera-atlas.js` | Pradera orgánica con selección de especies automáticas (`praderaAuto`), flores en racimos, juncos y sotobosque. |
+| `js/matorral-desierto.js` + `js/saguaro.js` | Cactus y matorral del desierto con el atlas de fotos de `assets/desierto/`, y saguaro 3D con piel texturizada. |
 | `js/fotorrealismo.js` + `js/postprocesado.js` | 5 pilares de fotorrealismo, Poly Haven 2K, CSM, Bloom, SSAO y comparador dividido. |
 | `js/mundo-sdk.js` + `js/modo-prueba.js` | SDK físico/colisiones/triggers y controlador jugable a pie y en vehículo 4×4. |
 | `js/agua.js`, `js/cielo-dinamico.js`, `js/clima.js`, `js/audio-mundo.js` | Agua reflectante, cielo dinámico HDR, partículas climáticas y sonido procedural. |

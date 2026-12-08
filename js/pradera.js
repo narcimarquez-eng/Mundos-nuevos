@@ -4,6 +4,7 @@
 // geometría de 3 planos; lejos: matas grandes cada ~2,2 m con la de 2 planos) y se guarda. Al moverse la cámara
 // solo se juntan las teselas que tocan. Los bordes se funden con la distancia en el propio shader.
 import * as THREE from 'three';
+import { MatorralDesierto } from './matorral-desierto.js';
 
 const E = window.Escenario;
 const L = window.PraderaAtlasLib;
@@ -39,6 +40,9 @@ export class Pradera {
     this.capas = null;
     this.centro = null;
     this.visible = true;
+    // Cactus y matorral del desierto (sobre la arena y los suelos secos): se encienden y apagan con la pradera
+    this.desierto = new MatorralDesierto({ calidad: opts.calidad, libre: (x, z) => !this._areas || this._libre(x, z) });
+    this.grupo.add(this.desierto.grupo);
   }
   _crearCapas() {
     if (!L) { console.warn('Falta PraderaAtlasLib (js/pradera-atlas.js)'); return; }
@@ -64,9 +68,10 @@ export class Pradera {
   }
 
   // Escenario y escena (para la altura, los caminos y las áreas que no llevan hierba)
-  usar(esc, escena) { this.esc = esc; this.escena = escena; this.invalidar(); }
+  usar(esc, escena) { this.esc = esc; this.escena = escena; this.invalidar(); this.desierto.usar(esc); }
   // Vuelve a calcular todo, o solo las teselas de una región de la rejilla del terreno
   invalidar(reg) {
+    this.desierto.invalidar();
     if (!reg || !this.esc) { this.cache.clear(); this.centro = null; return; }
     const p = E.paso(this.esc), m = this.esc.terreno.tam / 2;
     const x0 = Math.floor((-m + reg.i0 * p) / TESELA) - 1, x1 = Math.floor((-m + reg.i1 * p) / TESELA) + 1;
@@ -184,6 +189,8 @@ export class Pradera {
   _sotobosque(bq, veg, x, z, ix, iz) {
     const p = bq.el.props, modo = p.sotobosque || 'natural', dens = p.densidadSoto == null ? 0.6 : p.densidadSoto;
     if (modo === 'prado') return veg;
+    // Bosque de cactus: nada de hierba verde debajo (crece el matorral del desierto, js/matorral-desierto.js)
+    if (p.especie === 'cactus' && modo === 'natural') return veg;
     if (modo === 'nada') return bq.t > 0.95 ? veg : null;
     const agua = (this.esc.terreno.agua && this.esc.terreno.agua.activa) ? this.esc.terreno.agua.nivel : -Infinity;
     if (!veg && E.alturaEn(this.esc, x, z) < agua + 0.4) return null;
@@ -485,6 +492,7 @@ export class Pradera {
       this.centro = { x: cx, z: cz };
       this._juntar(cx, cz);
     }
+    this.desierto.actualizar(camara, dt);
   }
 
   resumen() {
